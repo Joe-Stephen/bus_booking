@@ -2,10 +2,10 @@
 
 ## Current
 
-- Phase: 3 - Booking and payment (awaiting CP1 plan approval next)
-- Branch: main (phase-2-operator-setup merged & tagged phase-2-done)
+- Phase: 3 - Booking and payment (awaiting CP1 approval)
+- Branch: phase-3-booking-payment
 - Last updated: 2026-12-16
-- Next action: Write /docs/plans/phase-3.md on branch phase-3-booking-payment and pause at CP1
+- Next action: Await human CP1 approval for /docs/plans/phase-3.md before coding Phase 3
 
 ## Phase status
 
@@ -14,8 +14,8 @@
 | 0     | Setup and tooling        | DONE                                         | phase-0-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 2/2, api 7/7, web 1/1); `pnpm db:migrate`/`rollback`/`reset` PASS; `pnpm test:integration` PASS (api 2/2 on Postgres 19); `curl http://127.0.0.1:3000/health` 200 OK |
 | 1     | Foundation               | DONE                                         | phase-1-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 3/3, api 16/16, web 1/1); `pnpm test:integration` PASS (5/5 on Postgres 19); curl walkthrough + DB hash check PASS                                                   |
 | 2     | Operator setup           | DONE                                         | phase-2-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 4/4, api 18/18, web 2/2); `pnpm test:integration` PASS (8/8 on Postgres 19); `seed:demo` idempotent (60 trips, 6 stop-fares); `GET /trips` verified                  |
-| 3     | Booking and payment      | TODO                                         |              |                                                                                                                                                                                                                                                           |
-| 3     | Booking and payment      | TODO                                         |              |                                                                                                                                                                                                                                                           |
+| 3     | Booking and payment      | IN_PROGRESS                                  |              | Plan written at docs/plans/phase-3.md; awaiting CP1 approval                                                                                                                                                                                              |
+| 3     | Booking and payment      | IN_PROGRESS                                  |              | Plan written at docs/plans/phase-3.md; awaiting CP1 approval                                                                                                                                                                                              |
 | 4     | Cancellation and refunds | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 5     | Appless QR booking       | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 6     | Notifications            | TODO                                         |              |                                                                                                                                                                                                                                                           |
@@ -29,6 +29,7 @@
 | ID  | Status (PENDING / APPROVED) | Notes                                                                  |
 | --- | --------------------------- | ---------------------------------------------------------------------- |
 | CP0 | APPROVED                    | User approved CP0 decisions on 2026-12-16; logged in docs/decisions.md |
+| CP1 | PENDING                     | Phase 3 booking/payment plan posted at docs/plans/phase-3.md           |
 
 ## UNVERIFIED items (need human or environment)
 
