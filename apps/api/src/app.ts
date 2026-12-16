@@ -6,6 +6,7 @@ import type { AppEnv } from './config/env.js';
 import type { Database } from './db/database.js';
 import { createAuthGuards } from './lib/auth-middleware.js';
 import { registerErrorHandler } from './lib/errors.js';
+import { PlatformMetrics } from './lib/metrics.js';
 import { InMemoryRateLimiter } from './lib/rate-limit.js';
 import { HttpRazorpayClient, type RazorpayClient } from './lib/razorpay.js';
 import { DevConsoleSmsProvider, TwilioSmsProvider, type SmsProvider } from './lib/sms.js';
@@ -20,6 +21,7 @@ import { AuthService } from './modules/auth/service.js';
 import { BookingsRepository } from './modules/bookings/repository.js';
 import { registerBookingRoutes } from './modules/bookings/routes.js';
 import { BookingsService } from './modules/bookings/service.js';
+import { IntegrityService } from './modules/integrity/service.js';
 import {
   DevConsoleEmailProvider,
   DevConsolePushProvider,
@@ -81,6 +83,9 @@ export interface BuiltAppRuntime {
   notificationsService?: NotificationsService;
   trackingService?: TrackingService;
   payoutsService?: PayoutsService;
+  integrityService?: IntegrityService;
+  metrics: PlatformMetrics;
+  registeredRoutes: Array<{ method: string; url: string }>;
   socketTrackingHandlers?: SocketTrackingHandlers;
   realtime: RealtimeBroadcaster;
 }
@@ -101,6 +106,7 @@ export function buildAppWithRuntime({
   notificationHook,
 }: BuildAppDeps): BuiltAppRuntime {
   const app = Fastify({
+    bodyLimit: 262_144,
     logger: {
       level: env.LOG_LEVEL,
       redact: {
@@ -124,11 +130,57 @@ export function buildAppWithRuntime({
     },
   });
 
-  app.addHook('onSend', async (request, reply) => {
-    reply.header('x-request-id', request.id);
+  const metrics = new PlatformMetrics({
+    errorWebhookUrl: env.ERROR_TRACKING_WEBHOOK_URL,
+    logger: app.log,
+  });
+  const registeredRoutes: Array<{ method: string; url: string }> = [];
+  const allowedOrigin = new URL(env.APP_BASE_URL).origin;
+
+  app.addHook('onRoute', (routeOptions) => {
+    const methods = Array.isArray(routeOptions.method)
+      ? routeOptions.method
+      : [routeOptions.method];
+    for (const m of methods) {
+      if (m !== 'HEAD' && m !== 'OPTIONS') {
+        registeredRoutes.push({ method: String(m), url: routeOptions.url });
+      }
+    }
   });
 
-  registerErrorHandler(app);
+  app.addHook('onRequest', async (request, reply) => {
+    metrics.recordRequest();
+    const reqOrigin = request.headers.origin;
+    if (reqOrigin && reqOrigin === allowedOrigin) {
+      reply.header('access-control-allow-origin', allowedOrigin);
+      reply.header('access-control-allow-credentials', 'true');
+      reply.header('access-control-allow-methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+      reply.header(
+        'access-control-allow-headers',
+        'Content-Type,Authorization,Idempotency-Key,X-Ticket-Token',
+      );
+      reply.header('vary', 'Origin');
+    }
+    if (request.method === 'OPTIONS') {
+      return reply.status(204).send();
+    }
+  });
+
+  app.addHook('onSend', async (request, reply) => {
+    reply.header('x-request-id', request.id);
+    reply.header('x-content-type-options', 'nosniff');
+    reply.header('x-frame-options', 'DENY');
+    reply.header('referrer-policy', 'strict-origin-when-cross-origin');
+    reply.header('permissions-policy', 'geolocation=(self)');
+    if (env.NODE_ENV === 'production') {
+      reply.header('strict-transport-security', 'max-age=31536000; includeSubDomains');
+    }
+  });
+
+  registerErrorHandler(app, {
+    on5xx: (info) => metrics.record5xx(info),
+    onRateLimited: () => metrics.recordRateLimited(),
+  });
 
   app.get('/health', async (_request, reply) => {
     const dbUp = await checkDb();
@@ -140,10 +192,20 @@ export function buildAppWithRuntime({
     return reply.status(dbUp ? 200 : 503).send(payload);
   });
 
+  app.get('/ready', async (_request, reply) => {
+    const dbUp = await checkDb();
+    return reply.status(dbUp ? 200 : 503).send({
+      status: dbUp ? 'ready' : 'not_ready',
+      db: dbUp ? 'up' : 'down',
+      uptimeSeconds: metrics.snapshot().uptimeSeconds,
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   const resolvedRealtime = realtime ?? new NoopRealtimeBroadcaster();
 
   if (!db) {
-    return { app, realtime: resolvedRealtime };
+    return { app, metrics, registeredRoutes, realtime: resolvedRealtime };
   }
 
   const resolvedSmsProvider: SmsProvider =
@@ -292,6 +354,12 @@ export function buildAppWithRuntime({
     nowFn,
   });
 
+  const integrityService = new IntegrityService({
+    db,
+    metrics,
+    nowFn,
+  });
+
   const socketTrackingHandlers: SocketTrackingHandlers = {
     async authenticateToken(token: string) {
       const claims = verifyAccessToken(token, env.JWT_SECRET);
@@ -326,6 +394,7 @@ export function buildAppWithRuntime({
   registerAuthRoutes(app, authService, {
     authenticate,
     secureCookies: env.NODE_ENV === 'production',
+    allowedOrigin,
   });
   registerAdminRoutes(app, {
     adminService,
@@ -345,11 +414,15 @@ export function buildAppWithRuntime({
     bookingsService,
     paymentsService,
     authenticate,
+    rateLimiter: resolvedRateLimiter,
+    bookingRateLimitMax: env.BOOKING_RATE_LIMIT_MAX,
   });
   registerRefundRoutes(app, {
     refundsService,
     authenticate,
     requireRoles,
+    rateLimiter: resolvedRateLimiter,
+    cancelRateLimitMax: env.CANCEL_RATE_LIMIT_MAX,
   });
   registerQrRoutes(app, {
     qrService,
@@ -357,6 +430,7 @@ export function buildAppWithRuntime({
   });
   registerPaymentWebhookRoutes(app, {
     paymentsService,
+    onWebhookFailure: (reason) => metrics.recordWebhookFailure(reason),
   });
   registerNotificationRoutes(app, {
     notificationsService,
@@ -373,6 +447,12 @@ export function buildAppWithRuntime({
     requireRoles,
   });
 
+  const superAdminOnly = requireRoles('super_admin');
+  app.get('/admin/metrics', { preHandler: superAdminOnly }, async () => metrics.snapshot());
+  app.get('/admin/integrity', { preHandler: superAdminOnly }, async () =>
+    integrityService.runAudit(),
+  );
+
   return {
     app,
     operatorService,
@@ -381,6 +461,9 @@ export function buildAppWithRuntime({
     notificationsService,
     trackingService,
     payoutsService,
+    integrityService,
+    metrics,
+    registeredRoutes,
     socketTrackingHandlers,
     realtime: resolvedRealtime,
   };

@@ -75,3 +75,16 @@ pnpm build
 pnpm test
 pnpm test:integration
 ```
+
+### 7. Operations, Hardening & Runbooks
+
+- Production Docker stack: [Dockerfile.api](file:///c:/Users/dell/Desktop/Projects/bus_booking/Dockerfile.api), [Dockerfile.web](file:///c:/Users/dell/Desktop/Projects/bus_booking/Dockerfile.web), [docker-compose.prod.yml](file:///c:/Users/dell/Desktop/Projects/bus_booking/docker-compose.prod.yml)
+- Integrity check CLI: `pnpm --filter @bus-booking/api exec tsx src/scripts/integrity-audit.ts`
+- Benchmarks: `pnpm --filter @bus-booking/api exec tsx src/scripts/perf-bench.ts` & `tracking-load-bench.ts`
+- Driver GPS simulator: `pnpm --filter @bus-booking/api exec tsx src/scripts/simulate-driver.ts`
+- Runbooks:
+  - [Deployment](file:///c:/Users/dell/Desktop/Projects/bus_booking/docs/runbooks/deployment.md)
+  - [Backup & Restore](file:///c:/Users/dell/Desktop/Projects/bus_booking/docs/runbooks/backup-restore.md)
+  - [Observability & Alerts](file:///c:/Users/dell/Desktop/Projects/bus_booking/docs/runbooks/observability.md)
+  - [First-Operator Pilot Checklist](file:///c:/Users/dell/Desktop/Projects/bus_booking/docs/runbooks/pilot-checklist.md)
+  - [Performance Benchmarks](file:///c:/Users/dell/Desktop/Projects/bus_booking/docs/performance.md)

@@ -153,6 +153,7 @@ Auth: `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/login` (sta
 
 Public / customer:
 
+- `GET /health` (liveness), `GET /ready` (readiness + uptime)
 - `GET /trips` (`?from=&to=&date=&page=&limit=`), `GET /trips/:id` (returns ordered stops and stop-to-stop fare pairs)
 - `POST /bookings` (single), `POST /bookings/recurring/preview`, `POST /bookings/recurring`, `GET /booking-groups/:id`, `POST /booking-groups/:id/sync-payment`
 - `POST /bookings/:id/cancel` (whole-booking cancel; owner, `ticket_token` holder, or operator_admin), `GET /bookings/:id/refund-preview`, `GET /bookings/:id`, `POST /bookings/:id/sync-payment`, `GET /me/bookings`
@@ -174,7 +175,7 @@ Operator:
 
 Super admin:
 
-- `/admin/operators`, `GET /admin/payouts`, `POST /admin/payouts/generate`, `GET /admin/payouts/:id`, `GET /admin/payouts/:id/statement.csv`, `POST /admin/payouts/:id/approve`, `POST /admin/payouts/:id/mark-paid`, `POST /admin/payouts/:id/mark-failed`, `GET /admin/reconciliation`, `/admin/settings`, `/admin/audit-log`
+- `/admin/operators`, `GET /admin/payouts`, `POST /admin/payouts/generate`, `GET /admin/payouts/:id`, `GET /admin/payouts/:id/statement.csv`, `POST /admin/payouts/:id/approve`, `POST /admin/payouts/:id/mark-paid`, `POST /admin/payouts/:id/mark-failed`, `GET /admin/reconciliation`, `GET /admin/metrics`, `GET /admin/integrity`, `/admin/settings`, `/admin/audit-log`
 
 All list endpoints are paginated. All mutating endpoints accept an `Idempotency-Key` header where retries are plausible (booking creation, cancel).
 
@@ -200,7 +201,7 @@ Scale-out: use the Socket.io Redis adapter only when running multiple instances.
 
 Single React PWA codebase with role-based areas:
 
-- **Customer** (`/`, `/q/:token`, `/t/:token`): search, booking, payment, ticket, live tracking. Mobile-first, minimal steps, works on slow networks.
+- **Customer** (`/`, `/q/:token`, `/t/:token`, `/terms`, `/privacy`, `/refund-policy`): search, booking, payment, ticket, live tracking, legal draft notices. Mobile-first, minimal steps, works on slow networks (`MapView` lazy-loads `maplibre-gl` in its own dynamic chunk).
 - **Driver** (`/driver`): large-button UI, start/end trip, GPS status indicator.
 - **Operator** (`/operator`): dashboard for fleet, schedules, bookings, payouts.
 - **Admin** (`/admin`): operators, payouts approval.
@@ -227,30 +228,32 @@ Backend layout inside `/apps/api/src`: `modules/{auth,trips,bookings,payments,re
 
 ## 9. Background jobs
 
-| Job                      | Frequency                               | Purpose                                                     |
-| ------------------------ | --------------------------------------- | ----------------------------------------------------------- |
-| `expire-holds`           | every minute                            | Release expired holds and return seats                      |
-| `generate-trips`         | daily                                   | Create trips from schedules for the rolling window          |
-| `trip-reminders`         | every few minutes                       | Send pre-departure notifications                            |
-| `compute-etas`           | every 30 to 60 s while trips are active | ETA computation and broadcast                               |
-| `reconcile-payments`     | hourly                                  | Compare pending payments with Razorpay; fix missed webhooks |
-| `build-payout-drafts`    | per operator schedule                   | Create draft payouts                                        |
-| `purge-location-samples` | daily                                   | Apply retention policy                                      |
+| Job                       | Frequency                               | Purpose                                                                                       |
+| ------------------------- | --------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `expire-holds`            | every minute                            | Release expired holds and return seats                                                        |
+| `generate-trips`          | daily                                   | Create trips from schedules for the rolling window                                            |
+| `trip-reminders`          | every few minutes                       | Send pre-departure notifications                                                              |
+| `compute-etas`            | every 30 to 60 s while trips are active | ETA computation and broadcast                                                                 |
+| `reconcile-and-integrity` | hourly                                  | Reconcile pending payments with Razorpay & run DB data integrity audit (alerts on mismatches) |
+| `build-payout-drafts`     | daily / per operator schedule           | Auto-complete elapsed trips & create draft payouts                                            |
+| `purge-location-samples`  | daily                                   | Apply retention policy                                                                        |
 
-Use a simple Postgres-backed queue (for example pg-boss) before introducing Redis-based queues.
+Use a simple Postgres-backed queue before introducing Redis-based queues.
 
 ## 10. Configuration (environment variables)
 
-`DATABASE_URL`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `EMAIL_PROVIDER` (`console`|`webhook`), `EMAIL_WEBHOOK_URL`, `TRIP_REMINDER_HOURS_BEFORE` (default 2), `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `LOCATION_RETENTION_DAYS` (default 30), `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `MAX_ACTIVE_HOLDS_PER_USER` (default 3), `MAX_ACTIVE_HOLDS_PER_IP` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
-Never commit real values. Keep `.env.example` current.
+`DATABASE_URL`, `DATABASE_POOL_MAX` (default 10), `JWT_SECRET`, `BOOKING_RATE_LIMIT_MAX` (default 120), `CANCEL_RATE_LIMIT_MAX` (default 60), `ERROR_TRACKING_WEBHOOK_URL`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `EMAIL_PROVIDER` (`console`|`webhook`), `EMAIL_WEBHOOK_URL`, `TRIP_REMINDER_HOURS_BEFORE` (default 2), `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `LOCATION_RETENTION_DAYS` (default 30), `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `MAX_ACTIVE_HOLDS_PER_USER` (default 3), `MAX_ACTIVE_HOLDS_PER_IP` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
+Never commit real values. Keep `.env.example` and `.env.staging.example` current.
 
 ## 11. Non-functional targets
 
 - Booking endpoint correct under concurrency (no overselling) before any performance tuning
-- Customer pages usable on low-end Android phones and 3G/4G networks
+- Customer pages usable on low-end Android phones and 3G/4G networks (`index` JS bundle `~118 KB` gzip; MapLibre lazy-split)
 - Webhook handler responds fast (< 2 s): persist the event, process, return 200; heavy work goes to jobs
-- Observability: structured logs with request IDs, error tracking, alerts on webhook failures, payment mismatches and payout job failures
-- Backups: daily automated Postgres backups with tested restore
+- Security hardening: explicit CORS (`APP_BASE_URL`), `HttpOnly`/`SameSite=Lax` + `Origin` CSRF validation, strict headers (`nosniff`, `DENY`, `HSTS` in prod), `bodyLimit=256KB`, fail-closed 100% route-by-role matrix
+- Observability: structured logs with request IDs, `GET /ready`, `GET /admin/metrics`, `GET /admin/integrity`, optional `ERROR_TRACKING_WEBHOOK_URL` alerts ([observability.md](./runbooks/observability.md))
+- Backups & deployment: daily `pg_dump` backups with tested `pg_restore` drill ([backup-restore.md](./runbooks/backup-restore.md)), production Dockerfiles + runbooks ([deployment.md](./runbooks/deployment.md), [pilot-checklist.md](./runbooks/pilot-checklist.md))
+- Measured performance benchmarks & `EXPLAIN ANALYZE` plans documented in [performance.md](./performance.md)
 
 ## 12. Build order (phases)
 
@@ -279,8 +282,10 @@ Resolved at CP0 (see `decisions.md`):
 - **Tiles & Routing:** OpenFreeMap (tiles) + OpenRouteService free tier behind adapter.
 - **Wallet:** **deferred**; do not design for it beyond keeping the ledger append-only and general.
 
+- **Commission on cancellations (CP3):** Payouts are released only after all procedures of a trip complete; proportional commission reversal on cancellations matches retained trip income.
+
 Remaining `TODO(human)` / deferred decisions:
 
-- Tax/GST treatment of platform fees and ticket sales (human + CA to decide)
-- Whether platform commission is retained or reversed on partial/full refunds (configurable; finalized with CA/human)
-- Payout execution method (manual bank transfer first, API later)
+- Tax/GST/TDS treatment of platform fees, ticket sales, and Section 194O withholding (human + CA to decide before live payouts)
+- Payout execution method (semi-manual NEFT/IMPS bank transfer first, automated RazorpayX API post-v1)
+- Terms of Service, Privacy Policy, and Cancellation/Refund legal copy (`/terms`, `/privacy`, `/refund-policy`) — legal review required before public launch

@@ -26,6 +26,10 @@ const envSchema = z
       .refine((val) => val.startsWith('postgres://') || val.startsWith('postgresql://'), {
         message: 'DATABASE_URL must start with postgres:// or postgresql://',
       }),
+    DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(100).default(10),
+    ERROR_TRACKING_WEBHOOK_URL: z.string().optional().default(''),
+    BOOKING_RATE_LIMIT_MAX: z.coerce.number().int().min(5).max(5000).default(120),
+    CANCEL_RATE_LIMIT_MAX: z.coerce.number().int().min(5).max(1000).default(60),
     JWT_SECRET: z.string().min(32, 'JWT_SECRET must be at least 32 characters'),
     ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),
     REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(30),

@@ -5,6 +5,8 @@ import {
   requireOperatorScope,
   type AsyncPreHandler,
 } from '../../lib/auth-middleware.js';
+import { AppError } from '../../lib/errors.js';
+import type { InMemoryRateLimiter } from '../../lib/rate-limit.js';
 import {
   cancelBookingBodySchema,
   cancelBookingParamsSchema,
@@ -32,6 +34,8 @@ export function registerRefundRoutes(
     refundsService: RefundsService;
     authenticate: AsyncPreHandler;
     requireRoles: (...roles: UserRole[]) => preHandlerHookHandler[];
+    rateLimiter?: InMemoryRateLimiter;
+    cancelRateLimitMax?: number;
   },
 ): void {
   // Optional auth: allows either Bearer JWT OR ticketToken for guest ticket cancel/preview
@@ -52,6 +56,18 @@ export function registerRefundRoutes(
   );
 
   app.post('/bookings/:id/cancel', { preHandler: [optionalAuthenticate] }, async (request) => {
+    if (deps.rateLimiter) {
+      const decision = deps.rateLimiter.consume(
+        `cancel:ip:${request.ip}`,
+        deps.cancelRateLimitMax ?? 60,
+        60_000,
+      );
+      if (!decision.allowed) {
+        throw new AppError(429, 'RATE_LIMITED', 'Too many cancellation requests. Wait briefly.', {
+          retryAfterSeconds: decision.retryAfterSeconds,
+        });
+      }
+    }
     const { id } = cancelBookingParamsSchema.parse(request.params);
     const body = cancelBookingBodySchema.parse(request.body);
     const ticketToken = extractOptionalTicketToken(request);

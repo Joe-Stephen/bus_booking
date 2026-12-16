@@ -47,4 +47,16 @@ describe('Web PWA shell', () => {
     const adminHtml = renderToString(<App initialPath="/admin" />);
     expect(adminHtml).toContain('Super Admin Portal Login');
   });
+
+  it('renders legal placeholder pages with explicit TODO(human) notices', () => {
+    const termsHtml = renderToString(<App initialPath="/terms" />);
+    const privacyHtml = renderToString(<App initialPath="/privacy" />);
+    const refundHtml = renderToString(<App initialPath="/refund-policy" />);
+    expect(termsHtml).toContain('Terms of Service');
+    expect(termsHtml).toContain('TODO(human)');
+    expect(privacyHtml).toContain('Privacy Policy');
+    expect(privacyHtml).toContain('TODO(human)');
+    expect(refundHtml).toContain('Refund Policy');
+    expect(refundHtml).toContain('TODO(human)');
+  });
 });
