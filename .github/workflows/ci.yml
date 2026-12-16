@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'phase-*']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: bus_booking
+          POSTGRES_PASSWORD: bus_booking
+          POSTGRES_DB: bus_booking_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      NODE_ENV: test
+      TZ: Asia/Kolkata
+      DATABASE_URL: postgres://bus_booking:bus_booking@localhost:5432/bus_booking_test
+      JWT_SECRET: ci-test-jwt-secret-must-be-at-least-32-chars
+      HOLD_MINUTES: 5
+      PLATFORM_DEFAULT_COMMISSION_BPS: 1000
+      DEFAULT_GATEWAY_FEE_BEARER: platform
+      DEFAULT_MIN_FARE_PAISE: 10000
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint & format check
+        run: pnpm lint
+
+      - name: Typecheck
+        run: pnpm typecheck
+
+      - name: Build
+        run: pnpm build
+
+      - name: Unit tests
+        run: pnpm test
+
+      - name: Run migrations
+        run: pnpm db:migrate
+
+      - name: Integration tests
+        run: pnpm test:integration

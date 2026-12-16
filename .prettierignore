@@ -1,0 +1,9 @@
+dist
+node_modules
+coverage
+pnpm-lock.yaml
+.pgdata
+.pgdata-test
+docs/rules.md
+docs/build-playbook.md
+

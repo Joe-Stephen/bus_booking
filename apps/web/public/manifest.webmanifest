@@ -1,0 +1,17 @@
+{
+  "name": "Bus Booking",
+  "short_name": "BusBook",
+  "description": "Book bus seats online and track your bus live.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0f4c81",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
