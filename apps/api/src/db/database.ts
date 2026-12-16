@@ -414,10 +414,12 @@ export interface DbConnection {
   pool: Pool;
 }
 
-export function createDb(databaseUrl: string): DbConnection {
+export function createDb(databaseUrl: string, poolMax = 10): DbConnection {
   const pool = new Pool({
     connectionString: databaseUrl,
-    max: 10,
+    max: poolMax,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 5_000,
   });
   const db = new Kysely<Database>({
     dialect: new PostgresDialect({ pool }),

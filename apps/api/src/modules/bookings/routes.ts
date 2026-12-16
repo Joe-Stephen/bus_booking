@@ -1,5 +1,7 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import { requireAuthUser } from '../../lib/auth-middleware.js';
+import { AppError } from '../../lib/errors.js';
+import type { InMemoryRateLimiter } from '../../lib/rate-limit.js';
 import type { PaymentsService } from '../payments/service.js';
 import {
   bookingIdParamSchema,
@@ -17,24 +19,41 @@ export function registerBookingRoutes(
     bookingsService: BookingsService;
     paymentsService: PaymentsService;
     authenticate: preHandlerHookHandler;
+    rateLimiter?: InMemoryRateLimiter;
+    bookingRateLimitMax?: number;
   },
 ): void {
+  const enforceBookingRateLimit: preHandlerHookHandler = async (request) => {
+    if (!deps.rateLimiter) return;
+    const max = deps.bookingRateLimitMax ?? 120;
+    const key = `booking:ip:${request.ip}`;
+    const decision = deps.rateLimiter.consume(key, max, 60_000);
+    if (!decision.allowed) {
+      throw new AppError(429, 'RATE_LIMITED', 'Too many booking attempts. Please wait briefly.', {
+        retryAfterSeconds: decision.retryAfterSeconds,
+      });
+    }
+  };
   app.post('/bookings/recurring/preview', async (request) => {
     const body = recurringPreviewSchema.parse(request.body);
     return deps.bookingsService.previewRecurringBooking(body);
   });
 
-  app.post('/bookings/recurring', { preHandler: [deps.authenticate] }, async (request, reply) => {
-    const user = requireAuthUser(request);
-    const body = createRecurringBookingSchema.parse(request.body);
-    const rawKey = request.headers['idempotency-key'];
-    const idempotencyKey = typeof rawKey === 'string' ? rawKey : undefined;
-    const result = await deps.bookingsService.createRecurringBooking(user, body, {
-      idempotencyKey,
-      clientIp: request.ip,
-    });
-    return reply.status(201).send(result);
-  });
+  app.post(
+    '/bookings/recurring',
+    { preHandler: [deps.authenticate, enforceBookingRateLimit] },
+    async (request, reply) => {
+      const user = requireAuthUser(request);
+      const body = createRecurringBookingSchema.parse(request.body);
+      const rawKey = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawKey === 'string' ? rawKey : undefined;
+      const result = await deps.bookingsService.createRecurringBooking(user, body, {
+        idempotencyKey,
+        clientIp: request.ip,
+      });
+      return reply.status(201).send(result);
+    },
+  );
 
   app.get('/booking-groups/:id', { preHandler: [deps.authenticate] }, async (request) => {
     const user = requireAuthUser(request);
@@ -56,17 +75,21 @@ export function registerBookingRoutes(
     },
   );
 
-  app.post('/bookings', { preHandler: [deps.authenticate] }, async (request, reply) => {
-    const user = requireAuthUser(request);
-    const body = createBookingSchema.parse(request.body);
-    const rawKey = request.headers['idempotency-key'];
-    const idempotencyKey = typeof rawKey === 'string' ? rawKey : undefined;
-    const result = await deps.bookingsService.createBooking(user, body, {
-      idempotencyKey,
-      clientIp: request.ip,
-    });
-    return reply.status(201).send(result);
-  });
+  app.post(
+    '/bookings',
+    { preHandler: [deps.authenticate, enforceBookingRateLimit] },
+    async (request, reply) => {
+      const user = requireAuthUser(request);
+      const body = createBookingSchema.parse(request.body);
+      const rawKey = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawKey === 'string' ? rawKey : undefined;
+      const result = await deps.bookingsService.createBooking(user, body, {
+        idempotencyKey,
+        clientIp: request.ip,
+      });
+      return reply.status(201).send(result);
+    },
+  );
 
   app.get('/bookings/:id', { preHandler: [deps.authenticate] }, async (request) => {
     const user = requireAuthUser(request);

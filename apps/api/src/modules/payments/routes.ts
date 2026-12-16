@@ -3,7 +3,7 @@ import type { PaymentsService } from './service.js';
 
 export function registerPaymentWebhookRoutes(
   app: FastifyInstance,
-  deps: { paymentsService: PaymentsService },
+  deps: { paymentsService: PaymentsService; onWebhookFailure?: (reason: string) => void },
 ): void {
   void app.register(async (webhookApp) => {
     webhookApp.addContentTypeParser(
@@ -26,8 +26,18 @@ export function registerPaymentWebhookRoutes(
       const signature = typeof sigHeader === 'string' ? sigHeader : undefined;
       const eventId = typeof eventIdHeader === 'string' ? eventIdHeader : undefined;
 
-      const result = await deps.paymentsService.handleRazorpayWebhook(rawBody, signature, eventId);
-      return reply.status(200).send(result);
+      try {
+        const result = await deps.paymentsService.handleRazorpayWebhook(
+          rawBody,
+          signature,
+          eventId,
+        );
+        return reply.status(200).send(result);
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Webhook processing failed';
+        deps.onWebhookFailure?.(msg);
+        throw err;
+      }
     });
   });
 }

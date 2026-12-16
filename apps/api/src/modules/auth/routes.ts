@@ -1,4 +1,5 @@
-import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
+import type { FastifyInstance, FastifyRequest, preHandlerHookHandler } from 'fastify';
+import { AppError } from '../../lib/errors.js';
 import { parseCookies, serializeHttpOnlyCookie } from '../../lib/crypto.js';
 import { requireAuthUser } from '../../lib/auth-middleware.js';
 import {
@@ -11,10 +12,29 @@ import type { AuthService } from './service.js';
 
 export const REFRESH_COOKIE_NAME = 'bb_refresh_token';
 
+function assertSameOriginIfCookiePresent(
+  request: FastifyRequest,
+  hasCookieToken: boolean,
+  allowedOrigin?: string,
+): void {
+  const reqOrigin = request.headers.origin;
+  if (!hasCookieToken || !reqOrigin || !allowedOrigin) {
+    return;
+  }
+  try {
+    if (new URL(reqOrigin).origin !== allowedOrigin) {
+      throw new AppError(403, 'FORBIDDEN', 'Cross-origin credentialed request rejected');
+    }
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError(403, 'FORBIDDEN', 'Invalid request origin');
+  }
+}
+
 export function registerAuthRoutes(
   app: FastifyInstance,
   authService: AuthService,
-  options: { authenticate: preHandlerHookHandler; secureCookies: boolean },
+  options: { authenticate: preHandlerHookHandler; secureCookies: boolean; allowedOrigin?: string },
 ): void {
   app.post('/auth/otp/request', async (request, reply) => {
     const body = otpRequestSchema.parse(request.body);
@@ -58,6 +78,11 @@ export function registerAuthRoutes(
 
   app.post('/auth/refresh', async (request, reply) => {
     const cookies = parseCookies(request.headers.cookie);
+    assertSameOriginIfCookiePresent(
+      request,
+      Boolean(cookies[REFRESH_COOKIE_NAME]),
+      options.allowedOrigin,
+    );
     const parsedBody = refreshTokenBodySchema.parse(request.body);
     const token = cookies[REFRESH_COOKIE_NAME] ?? parsedBody?.refreshToken;
     const session = await authService.refresh(token);
@@ -77,6 +102,11 @@ export function registerAuthRoutes(
 
   app.post('/auth/logout', async (request, reply) => {
     const cookies = parseCookies(request.headers.cookie);
+    assertSameOriginIfCookiePresent(
+      request,
+      Boolean(cookies[REFRESH_COOKIE_NAME]),
+      options.allowedOrigin,
+    );
     const parsedBody = refreshTokenBodySchema.parse(request.body);
     const token = cookies[REFRESH_COOKIE_NAME] ?? parsedBody?.refreshToken;
     await authService.logout(token);

@@ -41,7 +41,13 @@ export function isPgUniqueViolation(error: unknown): boolean {
   );
 }
 
-export function registerErrorHandler(app: FastifyInstance): void {
+export function registerErrorHandler(
+  app: FastifyInstance,
+  hooks?: {
+    on5xx?: (info: { requestId: string; method: string; url: string; message: string }) => void;
+    onRateLimited?: () => void;
+  },
+): void {
   app.setNotFoundHandler((request, reply) => {
     return reply.status(404).send({
       error: {
@@ -54,6 +60,13 @@ export function registerErrorHandler(app: FastifyInstance): void {
 
   app.setErrorHandler((error, request, reply) => {
     if (error instanceof AppError) {
+      if (error.code === 'RATE_LIMITED') {
+        hooks?.onRateLimited?.();
+        const details = error.details as { retryAfterSeconds?: number } | undefined;
+        if (details?.retryAfterSeconds) {
+          void reply.header('Retry-After', String(details.retryAfterSeconds));
+        }
+      }
       return reply.status(error.statusCode).send({
         error: {
           code: error.code,
@@ -96,6 +109,13 @@ export function registerErrorHandler(app: FastifyInstance): void {
       }
     }
 
+    const message = error instanceof Error ? error.message : 'Unhandled error';
+    hooks?.on5xx?.({
+      requestId: request.id,
+      method: request.method,
+      url: request.url,
+      message,
+    });
     request.log.error({ err: error }, 'Unhandled request error');
     return reply.status(500).send({
       error: {

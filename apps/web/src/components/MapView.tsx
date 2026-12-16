@@ -1,5 +1,4 @@
-import { AttributionControl, Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
-import 'maplibre-gl/dist/maplibre-gl.css';
+import type * as MapLibreType from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 
 export interface MapStopMarker {
@@ -41,11 +40,13 @@ export function MapView({
   staleMessage?: string;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mapRef = useRef<MapLibreMap | null>(null);
-  const busMarkersRef = useRef<Map<string, Marker>>(new Map());
-  const stopMarkersRef = useRef<Marker[]>([]);
+  const maplibreRef = useRef<typeof MapLibreType | null>(null);
+  const mapRef = useRef<MapLibreType.Map | null>(null);
+  const busMarkersRef = useRef<Map<string, MapLibreType.Marker>>(new Map());
+  const stopMarkersRef = useRef<MapLibreType.Marker[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState<string | null>(null);
 
   const initialCenter: [number, number] = buses[0]
@@ -57,68 +58,84 @@ export function MapView({
   useEffect(() => {
     if (typeof window === 'undefined' || !containerRef.current) return;
 
-    let map: MapLibreMap | null = null;
+    let cancelled = false;
+    let map: MapLibreType.Map | null = null;
     const markersMap = busMarkersRef.current;
-    try {
-      map = new MapLibreMap({
-        container: containerRef.current,
-        style: styleUrl,
-        center: initialCenter,
-        zoom: 11,
-        attributionControl: false,
-      });
 
-      map.addControl(
-        new AttributionControl({
-          compact: false,
-          customAttribution: 'OpenFreeMap © OpenMapTiles · © OpenStreetMap contributors',
-        }),
-      );
+    void (async () => {
+      try {
+        const [maplibregl] = await Promise.all([
+          import('maplibre-gl'),
+          import('maplibre-gl/dist/maplibre-gl.css'),
+        ]);
+        if (cancelled || !containerRef.current) return;
 
-      map.on('load', () => {
-        setLoading(false);
-        if (map && stops.length >= 2) {
-          map.addSource('route-line', {
-            type: 'geojson',
-            data: {
-              type: 'Feature',
-              properties: {},
-              geometry: {
-                type: 'LineString',
-                coordinates: stops.map((s) => [s.lng, s.lat]),
+        maplibreRef.current = maplibregl;
+        map = new maplibregl.Map({
+          container: containerRef.current,
+          style: styleUrl,
+          center: initialCenter,
+          zoom: 11,
+          attributionControl: false,
+        });
+
+        map.addControl(
+          new maplibregl.AttributionControl({
+            compact: false,
+            customAttribution: 'OpenFreeMap © OpenMapTiles · © OpenStreetMap contributors',
+          }),
+        );
+
+        map.on('load', () => {
+          setLoading(false);
+          if (map && stops.length >= 2) {
+            map.addSource('route-line', {
+              type: 'geojson',
+              data: {
+                type: 'Feature',
+                properties: {},
+                geometry: {
+                  type: 'LineString',
+                  coordinates: stops.map((s) => [s.lng, s.lat]),
+                },
               },
-            },
-          });
-          map.addLayer({
-            id: 'route-line-layer',
-            type: 'line',
-            source: 'route-line',
-            paint: {
-              'line-color': '#0f766e',
-              'line-width': 4,
-              'line-opacity': 0.8,
-            },
-          });
+            });
+            map.addLayer({
+              id: 'route-line-layer',
+              type: 'line',
+              source: 'route-line',
+              paint: {
+                'line-color': '#0f766e',
+                'line-width': 4,
+                'line-opacity': 0.8,
+              },
+            });
+          }
+        });
+
+        map.on('error', () => {
+          setLoading(false);
+        });
+
+        mapRef.current = map;
+        setMapReady(true);
+      } catch (err) {
+        if (!cancelled) {
+          setLoading(false);
+          setMapError(err instanceof Error ? err.message : 'Unable to initialize MapLibre view');
         }
-      });
-
-      map.on('error', () => {
-        setLoading(false);
-      });
-
-      mapRef.current = map;
-    } catch (err) {
-      setLoading(false);
-      setMapError(err instanceof Error ? err.message : 'Unable to initialize MapLibre view');
-    }
+      }
+    })();
 
     return () => {
+      cancelled = true;
       for (const m of markersMap.values()) m.remove();
       markersMap.clear();
       for (const s of stopMarkersRef.current) s.remove();
       stopMarkersRef.current = [];
       map?.remove();
       mapRef.current = null;
+      setMapReady(false);
     };
     // Initialize map instance once per container/styleUrl
   }, [styleUrl]);
@@ -126,21 +143,23 @@ export function MapView({
   // Sync static stop pins
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    const maplibregl = maplibreRef.current;
+    if (!map || !maplibregl || !mapReady) return;
 
     for (const old of stopMarkersRef.current) old.remove();
     stopMarkersRef.current = stops.map((stop) =>
-      new Marker({ color: '#475569' })
+      new maplibregl.Marker({ color: '#475569' })
         .setLngLat([stop.lng, stop.lat])
-        .setPopup(new Popup({ offset: 16 }).setText(stop.name))
+        .setPopup(new maplibregl.Popup({ offset: 16 }).setText(stop.name))
         .addTo(map),
     );
-  }, [stops]);
+  }, [stops, mapReady]);
 
   // Move or create live bus markers in-place without reloading map
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    const maplibregl = maplibreRef.current;
+    if (!map || !maplibregl || !mapReady) return;
 
     const seenIds = new Set<string>();
     for (const bus of buses) {
@@ -149,9 +168,9 @@ export function MapView({
       if (existing) {
         existing.setLngLat([bus.lng, bus.lat]);
       } else {
-        const marker = new Marker({ color: '#dc2626' })
+        const marker = new maplibregl.Marker({ color: '#dc2626' })
           .setLngLat([bus.lng, bus.lat])
-          .setPopup(new Popup({ offset: 18 }).setText(bus.label))
+          .setPopup(new maplibregl.Popup({ offset: 18 }).setText(bus.label))
           .addTo(map);
         busMarkersRef.current.set(bus.id, marker);
       }
@@ -163,7 +182,7 @@ export function MapView({
         busMarkersRef.current.delete(id);
       }
     }
-  }, [buses]);
+  }, [buses, mapReady]);
 
   return (
     <div>

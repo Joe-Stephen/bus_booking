@@ -7,7 +7,7 @@ import { createSocketRealtime, type RealtimeBroadcaster } from './realtime/socke
 
 async function start(): Promise<void> {
   const env = loadEnv();
-  const { db, pool } = createDb(env.DATABASE_URL);
+  const { db, pool } = createDb(env.DATABASE_URL, env.DATABASE_POOL_MAX);
 
   // Late-binding holder so Fastify routes and Socket.io share the attached HTTP server
   const liveRealtimeRef: { current?: RealtimeBroadcaster } = {};
@@ -40,6 +40,8 @@ async function start(): Promise<void> {
     notificationsService,
     trackingService,
     payoutsService,
+    integrityService,
+    metrics,
     socketTrackingHandlers,
   } = buildAppWithRuntime({
     env,
@@ -59,7 +61,15 @@ async function start(): Promise<void> {
   const tripJob = operatorService ? startTripGenerationJob(operatorService, app.log) : null;
   const bookingJobs = paymentsService
     ? startBookingJobs(
-        { paymentsService, refundsService, notificationsService, trackingService, payoutsService },
+        {
+          paymentsService,
+          refundsService,
+          notificationsService,
+          trackingService,
+          payoutsService,
+          integrityService,
+          metrics,
+        },
         app.log,
       )
     : null;

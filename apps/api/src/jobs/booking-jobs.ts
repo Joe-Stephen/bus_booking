@@ -1,4 +1,6 @@
 import type { FastifyBaseLogger } from 'fastify';
+import type { PlatformMetrics } from '../lib/metrics.js';
+import type { IntegrityService } from '../modules/integrity/service.js';
 import type { NotificationsService } from '../modules/notifications/service.js';
 import type { PaymentsService } from '../modules/payments/service.js';
 import type { PayoutsService } from '../modules/payouts/service.js';
@@ -18,12 +20,20 @@ export function startBookingJobs(
     notificationsService?: NotificationsService;
     trackingService?: TrackingService;
     payoutsService?: PayoutsService;
+    integrityService?: IntegrityService;
+    metrics?: PlatformMetrics;
   },
   logger: FastifyBaseLogger,
 ): { stop: () => void } {
+  const reportJobError = (jobName: string, err: unknown) => {
+    const msg = err instanceof Error ? err.message : 'Unknown error';
+    logger.error({ err }, `${jobName} job failed`);
+    deps.metrics?.recordJobFailure(jobName, msg);
+  };
+
   const expireTimer = setInterval(() => {
     void deps.paymentsService.expireExpiredHolds().catch((err: unknown) => {
-      logger.error({ err }, 'expire-holds job failed');
+      reportJobError('expire-holds', err);
     });
   }, ONE_MINUTE_MS);
   expireTimer.unref();
@@ -34,7 +44,7 @@ export function startBookingJobs(
           await deps.notificationsService!.enqueueUpcomingTripReminders();
           await deps.notificationsService!.processPendingNotifications();
         })().catch((err: unknown) => {
-          logger.error({ err }, 'notifications-worker job failed');
+          reportJobError('notifications-worker', err);
         });
       }, ONE_MINUTE_MS)
     : null;
@@ -43,7 +53,7 @@ export function startBookingJobs(
   const etaTimer = deps.trackingService
     ? setInterval(() => {
         void deps.trackingService!.computeActiveTripEtas().catch((err: unknown) => {
-          logger.error({ err }, 'compute-etas job failed');
+          reportJobError('compute-etas', err);
         });
       }, THIRTY_SECONDS_MS)
     : null;
@@ -55,7 +65,7 @@ export function startBookingJobs(
           await deps.trackingService!.purgeOldLocationSamples();
           await deps.trackingService!.autoCompleteElapsedTrips();
         })().catch((err: unknown) => {
-          logger.error({ err }, 'tracking-maintenance job failed');
+          reportJobError('tracking-maintenance', err);
         });
       }, ONE_DAY_MS)
     : null;
@@ -64,7 +74,7 @@ export function startBookingJobs(
   const payoutDraftsTimer = deps.payoutsService
     ? setInterval(() => {
         void deps.payoutsService!.buildPayoutDrafts().catch((err: unknown) => {
-          logger.error({ err }, 'build-payout-drafts job failed');
+          reportJobError('build-payout-drafts', err);
         });
       }, ONE_DAY_MS)
     : null;
@@ -73,15 +83,20 @@ export function startBookingJobs(
   const retryRefundsTimer = deps.refundsService
     ? setInterval(() => {
         void deps.refundsService!.retryPendingRefunds().catch((err: unknown) => {
-          logger.error({ err }, 'retry-failed-refunds job failed');
+          reportJobError('retry-failed-refunds', err);
         });
       }, FIVE_MINUTES_MS)
     : null;
   retryRefundsTimer?.unref();
 
   const reconcileTimer = setInterval(() => {
-    void deps.paymentsService.reconcilePendingPayments().catch((err: unknown) => {
-      logger.error({ err }, 'reconcile-payments job failed');
+    void (async () => {
+      await deps.paymentsService.reconcilePendingPayments();
+      if (deps.integrityService) {
+        await deps.integrityService.runAudit();
+      }
+    })().catch((err: unknown) => {
+      reportJobError('reconcile-and-integrity', err);
     });
   }, ONE_HOUR_MS);
   reconcileTimer.unref();
