@@ -17,7 +17,10 @@ export function registerBookingRoutes(
     const body = createBookingSchema.parse(request.body);
     const rawKey = request.headers['idempotency-key'];
     const idempotencyKey = typeof rawKey === 'string' ? rawKey : undefined;
-    const result = await deps.bookingsService.createBooking(user, body, idempotencyKey);
+    const result = await deps.bookingsService.createBooking(user, body, {
+      idempotencyKey,
+      clientIp: request.ip,
+    });
     return reply.status(201).send(result);
   });
 

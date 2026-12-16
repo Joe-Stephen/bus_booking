@@ -1,7 +1,7 @@
 import { TRIP_GENERATION_WINDOW_DAYS } from '@bus-booking/shared';
 import { loadEnv } from '../config/env.js';
 import { createDb } from '../db/database.js';
-import { generateOpaqueToken, hashPassword } from '../lib/crypto.js';
+import { hashPassword } from '../lib/crypto.js';
 import { toIstDateString } from '../lib/ist.js';
 import { AuditRepository } from '../modules/audit/repository.js';
 import { AuditService } from '../modules/audit/service.js';
@@ -17,7 +17,12 @@ async function seedDemo(): Promise<void> {
   const { db, pool } = createDb(env.DATABASE_URL);
   const operatorRepo = new OperatorRepository(db);
   const auditService = new AuditService(new AuditRepository(db));
-  const operatorService = new OperatorService({ db, repo: operatorRepo, audit: auditService });
+  const operatorService = new OperatorService({
+    db,
+    repo: operatorRepo,
+    audit: auditService,
+    qrSecret: env.JWT_SECRET,
+  });
 
   try {
     let operator = await db
@@ -149,36 +154,11 @@ async function seedDemo(): Promise<void> {
     const existingBuses = await operatorService.listBuses(operator.id);
     let bus = existingBuses.find((b) => b.regNo === 'KL08AB1234');
     if (!bus) {
-      const inserted = await db
-        .insertInto('buses')
-        .values({
-          operator_id: operator.id,
-          reg_no: 'KL08AB1234',
-          name: 'Malabar Cruiser 40',
-          seats_total: 40,
-          qr_token: generateOpaqueToken(),
-        })
-        .returning([
-          'id',
-          'operator_id',
-          'reg_no',
-          'name',
-          'seats_total',
-          'qr_token',
-          'status',
-          'created_at',
-        ])
-        .executeTakeFirstOrThrow();
-      bus = {
-        id: inserted.id,
-        operatorId: inserted.operator_id,
-        regNo: inserted.reg_no,
-        name: inserted.name,
-        seatsTotal: inserted.seats_total,
-        qrToken: inserted.qr_token,
-        status: inserted.status,
-        createdAt: inserted.created_at.toISOString(),
-      };
+      bus = await operatorService.createBus(operator.id, {
+        regNo: 'KL08AB1234',
+        name: 'Malabar Cruiser 40',
+        seatsTotal: 40,
+      });
     }
 
     const assignments = await operatorService.listDriverAssignments(operator.id);

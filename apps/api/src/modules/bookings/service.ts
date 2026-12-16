@@ -4,7 +4,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { AppEnv } from '../../config/env.js';
 import type { Database } from '../../db/database.js';
-import { generateOpaqueToken } from '../../lib/crypto.js';
+import { generateOpaqueToken, hashOpaqueToken } from '../../lib/crypto.js';
 import { AppError, isPgUniqueViolation } from '../../lib/errors.js';
 import { maskPhone } from '../../lib/pii.js';
 import type { RazorpayClient } from '../../lib/razorpay.js';
@@ -51,7 +51,13 @@ export class BookingsService {
     this.nowFn = deps.nowFn ?? (() => new Date());
   }
 
-  async createBooking(user: AuthUser, input: CreateBookingInput, idempotencyKey?: string) {
+  async createBooking(
+    user: AuthUser,
+    input: CreateBookingInput,
+    options?: { idempotencyKey?: string; clientIp?: string },
+  ) {
+    const idempotencyKey = options?.idempotencyKey;
+    const clientIp = options?.clientIp ?? 'unknown';
     const trimmedKey = idempotencyKey?.trim() ? idempotencyKey.trim().slice(0, 128) : null;
     if (trimmedKey) {
       const existing = await this.repo.findByIdempotencyKey(user.id, trimmedKey);
@@ -72,6 +78,7 @@ export class BookingsService {
     const holdExpiresAt = new Date(now.getTime() + this.env.HOLD_MINUTES * 60 * 1000);
     const ticketCode = generateTicketCode();
     const ticketToken = generateOpaqueToken();
+    const ticketTokenHash = hashOpaqueToken(ticketToken);
 
     let reserved: {
       groupId: string;
@@ -82,6 +89,25 @@ export class BookingsService {
 
     try {
       reserved = await this.db.transaction().execute(async (trx) => {
+        const [userHolds, ipHolds] = await Promise.all([
+          this.repo.countActiveHoldsForUser(trx, user.id, now),
+          this.repo.countActiveHoldsForIp(trx, clientIp, now),
+        ]);
+        if (userHolds >= this.env.MAX_ACTIVE_HOLDS_PER_USER) {
+          throw new AppError(
+            429,
+            'RATE_LIMITED',
+            'Too many active unpaid holds for this account; complete or wait for expiry',
+          );
+        }
+        if (ipHolds >= this.env.MAX_ACTIVE_HOLDS_PER_IP) {
+          throw new AppError(
+            429,
+            'RATE_LIMITED',
+            'Too many active unpaid holds from this IP address',
+          );
+        }
+
         const meta = await this.repo.loadTripPricingAndPolicy(
           trx,
           input.tripId,
@@ -143,6 +169,8 @@ export class BookingsService {
           refundPolicySnapshot: meta.rulesSnapshot,
           ticketCode,
           ticketToken,
+          ticketTokenHash,
+          createdIp: clientIp,
           idempotencyKey: trimmedKey,
         });
 

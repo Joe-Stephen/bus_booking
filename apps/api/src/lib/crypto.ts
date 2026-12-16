@@ -89,6 +89,27 @@ export function hashOpaqueToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
 }
 
+export function generateSignedQrToken(secret: string): string {
+  const payload = randomBytes(24).toString('base64url');
+  const sig = createHmac('sha256', secret).update(`qr:${payload}`).digest('base64url').slice(0, 22);
+  return `${payload}.${sig}`;
+}
+
+export function verifySignedQrToken(token: string, secret: string): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  if (!payload || !sig || payload.length < 20) return false;
+  const expectedSig = createHmac('sha256', secret)
+    .update(`qr:${payload}`)
+    .digest('base64url')
+    .slice(0, 22);
+  const a = Buffer.from(sig, 'utf8');
+  const b = Buffer.from(expectedSig, 'utf8');
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
 export interface AccessTokenClaims {
   sub: string;
   role: UserRole;

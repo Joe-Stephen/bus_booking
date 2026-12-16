@@ -2,7 +2,7 @@ import type { RefundRule } from '@bus-booking/shared';
 import { TRIP_GENERATION_WINDOW_DAYS } from '@bus-booking/shared';
 import { sql, type Kysely, type Transaction } from 'kysely';
 import type { Database } from '../../db/database.js';
-import { generateOpaqueToken, hashPassword } from '../../lib/crypto.js';
+import { generateSignedQrToken, hashOpaqueToken, hashPassword } from '../../lib/crypto.js';
 import { AppError, isPgUniqueViolation } from '../../lib/errors.js';
 import {
   addDaysToDateString,
@@ -101,17 +101,20 @@ export class OperatorService {
   private readonly db: Kysely<Database>;
   private readonly repo: OperatorRepository;
   private readonly audit: AuditService;
+  private readonly qrSecret: string;
   private readonly nowFn: () => Date;
 
   constructor(deps: {
     db: Kysely<Database>;
     repo: OperatorRepository;
     audit: AuditService;
+    qrSecret?: string;
     nowFn?: () => Date;
   }) {
     this.db = deps.db;
     this.repo = deps.repo;
     this.audit = deps.audit;
+    this.qrSecret = deps.qrSecret ?? 'dev-qr-secret-fallback';
     this.nowFn = deps.nowFn ?? (() => new Date());
   }
 
@@ -377,9 +380,43 @@ export class OperatorService {
 
   async createBus(operatorId: string, input: CreateBusInput) {
     try {
-      const b = await this.repo.createBus(operatorId, {
-        ...input,
-        qrToken: generateOpaqueToken(),
+      const qrToken = generateSignedQrToken(this.qrSecret);
+      const tokenHash = hashOpaqueToken(qrToken);
+      const b = await this.db.transaction().execute(async (trx) => {
+        const bus = await trx
+          .insertInto('buses')
+          .values({
+            operator_id: operatorId,
+            reg_no: input.regNo,
+            name: input.name,
+            seats_total: input.seatsTotal,
+            qr_token: qrToken,
+          })
+          .returning([
+            'id',
+            'operator_id',
+            'reg_no',
+            'name',
+            'seats_total',
+            'qr_token',
+            'status',
+            'created_at',
+          ])
+          .executeTakeFirstOrThrow();
+
+        await trx
+          .insertInto('qr_tokens')
+          .values({
+            operator_id: operatorId,
+            target_type: 'bus',
+            bus_id: bus.id,
+            route_id: null,
+            token_hash: tokenHash,
+            token_value: qrToken,
+          })
+          .execute();
+
+        return bus;
       });
       return {
         id: b.id,
