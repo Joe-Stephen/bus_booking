@@ -28,6 +28,7 @@ export interface RazorpayRefundEntity {
   amount: number;
   currency: string;
   status: string;
+  receipt?: string | null;
 }
 
 export interface RazorpayClient {

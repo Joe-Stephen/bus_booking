@@ -80,6 +80,42 @@ export type LedgerEntryType = z.infer<typeof ledgerEntryTypeSchema>;
 
 export const DEFAULT_REFUND_POLICY_RULES = [{ minHoursBefore: 0, refundPercent: 0 }] as const;
 
+export const refundStatusSchema = z.enum(['pending', 'processed', 'failed']);
+export type RefundStatus = z.infer<typeof refundStatusSchema>;
+
+export interface RefundCalculationResult {
+  refundPaise: number;
+  percentApplied: number;
+  hoursBefore: number;
+}
+
+const MS_PER_HOUR = 3_600_000;
+
+/**
+ * Pure refund calculation using exact integer-millisecond cutoff boundaries
+ * (exact threshold counts for the higher tier) and floor-to-paisa rounding.
+ */
+export function calculateRefund(
+  snapshot: ReadonlyArray<RefundRule>,
+  departsAt: Date,
+  now: Date,
+  amountPaise: number,
+): RefundCalculationResult {
+  const diffMs = departsAt.getTime() - now.getTime();
+  const hoursBefore = diffMs / MS_PER_HOUR;
+
+  if (diffMs <= 0 || amountPaise <= 0) {
+    return { refundPaise: 0, percentApplied: 0, hoursBefore };
+  }
+
+  const sorted = [...snapshot].sort((a, b) => b.minHoursBefore - a.minHoursBefore);
+  const matched = sorted.find((rule) => diffMs >= rule.minHoursBefore * MS_PER_HOUR);
+  const percentApplied = matched ? matched.refundPercent : 0;
+  const refundPaise = Math.floor((amountPaise * percentApplied) / 100);
+
+  return { refundPaise, percentApplied, hoursBefore };
+}
+
 export const refundRuleSchema = z.object({
   minHoursBefore: z
     .number()

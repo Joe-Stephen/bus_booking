@@ -138,6 +138,9 @@ export function OperatorDashboard() {
   const [policyName, setPolicyName] = useState('Standard Policy');
   const [policyRulesText, setPolicyRulesText] = useState('24:90,6:50,0:0');
 
+  // Trip cancel confirmation
+  const [cancelTripTarget, setCancelTripTarget] = useState<OperatorTripItem | null>(null);
+
   const loadAll = useCallback(async () => {
     const [opRes, stopsRes, routesRes, busesRes, driversRes, assignRes, polRes, schedRes, tripRes] =
       await Promise.all([
@@ -931,6 +934,46 @@ export function OperatorDashboard() {
             </button>
           </div>
           <div className="table-scroll" style={{ marginTop: '0.75rem' }}>
+            {cancelTripTarget && (
+              <div className="alert alert-error" style={{ marginBottom: '0.75rem' }}>
+                <strong>
+                  Confirm cancelling {cancelTripTarget.routeName} ({cancelTripTarget.serviceDate})?
+                </strong>{' '}
+                {cancelTripTarget.seatsTotal - cancelTripTarget.seatsAvailable} booked seat(s) will
+                be refunded 100%.
+                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    onClick={() => {
+                      setError(null);
+                      setNotice(null);
+                      void apiRequest<{ cancelledBookingsCount: number }>(
+                        `/operator/trips/${cancelTripTarget.id}/cancel`,
+                        { method: 'POST', body: JSON.stringify({ reason: 'operator_cancelled' }) },
+                      )
+                        .then(async (res) => {
+                          setCancelTripTarget(null);
+                          setNotice(
+                            `Trip cancelled; ${res.cancelledBookingsCount} confirmed booking(s) refunded 100%.`,
+                          );
+                          await loadAll();
+                        })
+                        .catch((err: Error) => setError(err.message));
+                    }}
+                  >
+                    Yes, Cancel Trip (100% Refund)
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-small"
+                    onClick={() => setCancelTripTarget(null)}
+                  >
+                    Keep Trip
+                  </button>
+                </div>
+              </div>
+            )}
             <table>
               <thead>
                 <tr>
@@ -940,6 +983,7 @@ export function OperatorDashboard() {
                   <th>Seats</th>
                   <th>Base Fare</th>
                   <th>Status</th>
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
@@ -953,6 +997,17 @@ export function OperatorDashboard() {
                     </td>
                     <td>{formatPaiseToInr(t.farePaise)}</td>
                     <td>{t.status}</td>
+                    <td>
+                      {t.status === 'scheduled' && (
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => setCancelTripTarget(t)}
+                        >
+                          Cancel Trip
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>

@@ -20,7 +20,7 @@ async function start(): Promise<void> {
     },
   };
 
-  const { app, operatorService, paymentsService } = buildAppWithRuntime({
+  const { app, operatorService, paymentsService, refundsService } = buildAppWithRuntime({
     env,
     db,
     checkDb: () => checkDbHealth(pool),
@@ -31,7 +31,9 @@ async function start(): Promise<void> {
   liveRealtimeRef.current = liveRealtime;
 
   const tripJob = operatorService ? startTripGenerationJob(operatorService, app.log) : null;
-  const bookingJobs = paymentsService ? startBookingJobs(paymentsService, app.log) : null;
+  const bookingJobs = paymentsService
+    ? startBookingJobs({ paymentsService, refundsService }, app.log)
+    : null;
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'Shutting down API server');

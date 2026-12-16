@@ -99,6 +99,13 @@ export function TripBookingPage({
   const [authedUser, setAuthedUser] = useState<AuthUser | null>(null);
 
   const [activeBooking, setActiveBooking] = useState<BookingDetailView | null>(null);
+  const [refundPreview, setRefundPreview] = useState<{
+    percentApplied: number;
+    refundPaise: number;
+    canCancel: boolean;
+    existingRefund: { amountPaise: number; percentApplied: number; status: string } | null;
+  } | null>(null);
+  const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
   const [idempotencyKey] = useState(() =>
     typeof crypto !== 'undefined' && 'randomUUID' in crypto
       ? crypto.randomUUID()
@@ -111,6 +118,17 @@ export function TripBookingPage({
   const loadBooking = useCallback(async (id: string) => {
     const res = await apiRequest<{ booking: BookingDetailView }>(`/bookings/${id}`);
     setActiveBooking(res.booking);
+    if (res.booking.status === 'confirmed' || res.booking.status === 'cancelled') {
+      const preview = await apiRequest<{
+        percentApplied: number;
+        refundPaise: number;
+        canCancel: boolean;
+        existingRefund: { amountPaise: number; percentApplied: number; status: string } | null;
+      }>(`/bookings/${id}/refund-preview`);
+      setRefundPreview(preview);
+    } else {
+      setRefundPreview(null);
+    }
     return res.booking;
   }, []);
 
@@ -328,8 +346,80 @@ export function TripBookingPage({
         </p>
 
         {activeBooking.status === 'confirmed' && (
-          <div className="alert alert-success">
-            Ticket Code: <strong>{activeBooking.ticketCode}</strong> (show to conductor on boarding)
+          <>
+            <div className="alert alert-success">
+              Ticket Code: <strong>{activeBooking.ticketCode}</strong> (show to conductor on
+              boarding)
+            </div>
+            {refundPreview?.canCancel && (
+              <div style={{ marginTop: '0.75rem' }}>
+                <p className="muted">
+                  Cancellation preview: You will get{' '}
+                  <strong>{formatPaiseToInr(refundPreview.refundPaise)}</strong> back (
+                  {refundPreview.percentApplied}%).
+                </p>
+                {!confirmCancelOpen ? (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    disabled={busy}
+                    onClick={() => setConfirmCancelOpen(true)}
+                  >
+                    Cancel Booking
+                  </button>
+                ) : (
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={busy}
+                      onClick={() => {
+                        setBusy(true);
+                        setError(null);
+                        void apiRequest<{ refund: { amountPaise: number; status: string } | null }>(
+                          `/bookings/${activeBooking.id}/cancel`,
+                          {
+                            method: 'POST',
+                            headers: { 'Idempotency-Key': `cancel-${activeBooking.id}` },
+                            body: JSON.stringify({ reason: 'customer_cancelled' }),
+                          },
+                        )
+                          .then(async (res) => {
+                            setConfirmCancelOpen(false);
+                            setNotice(
+                              res.refund
+                                ? `Booking cancelled. Refund of ${formatPaiseToInr(res.refund.amountPaise)} (${res.refund.status}).`
+                                : 'Booking cancelled.',
+                            );
+                            await loadBooking(activeBooking.id);
+                          })
+                          .catch((err: Error) => setError(err.message))
+                          .finally(() => setBusy(false));
+                      }}
+                    >
+                      Confirm Cancel & Refund {formatPaiseToInr(refundPreview.refundPaise)}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-secondary"
+                      disabled={busy}
+                      onClick={() => setConfirmCancelOpen(false)}
+                    >
+                      Keep Booking
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+
+        {activeBooking.status === 'cancelled' && (
+          <div className="alert alert-error">
+            Booking cancelled.{' '}
+            {refundPreview?.existingRefund
+              ? `Refund: ${formatPaiseToInr(refundPreview.existingRefund.amountPaise)} (${refundPreview.existingRefund.percentApplied}% — ${refundPreview.existingRefund.status}).`
+              : ''}
           </div>
         )}
 

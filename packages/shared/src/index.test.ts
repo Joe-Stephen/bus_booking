@@ -5,6 +5,7 @@ import {
   DEFAULT_HOLD_MINUTES,
   DEFAULT_MIN_FARE_PAISE,
   MAX_RECURRING_DATES,
+  calculateRefund,
   formatPaiseToInr,
   gatewayFeeBearerSchema,
   indianPhoneSchema,
@@ -66,5 +67,53 @@ describe('@bus-booking/shared constants and schemas', () => {
 
     expect(formatPaiseToInr(10000)).toBe('₹100');
     expect(formatPaiseToInr(12550)).toBe('₹125.50');
+  });
+
+  it('calculates refunds accurately across every cutoff boundary and floors odd paise', () => {
+    const departsAt = new Date('2026-12-25T10:00:00Z');
+    const rules = [
+      { minHoursBefore: 24, refundPercent: 90 },
+      { minHoursBefore: 6, refundPercent: 50 },
+      { minHoursBefore: 0, refundPercent: 0 },
+    ];
+
+    const cases: Array<{
+      offsetMs: number;
+      amount: number;
+      expectedPct: number;
+      expectedRefund: number;
+    }> = [
+      { offsetMs: 48 * 3_600_000, amount: 10000, expectedPct: 90, expectedRefund: 9000 },
+      // Exact 24h boundary -> higher tier (90%)
+      { offsetMs: 24 * 3_600_000, amount: 10000, expectedPct: 90, expectedRefund: 9000 },
+      // 1 ms after 24h cutoff (23h 59m 59.999s before departure) -> 50%
+      { offsetMs: 24 * 3_600_000 - 1, amount: 10000, expectedPct: 50, expectedRefund: 5000 },
+      // Exact 6h boundary -> higher tier (50%)
+      { offsetMs: 6 * 3_600_000, amount: 10000, expectedPct: 50, expectedRefund: 5000 },
+      // 1 ms inside 6h -> 0%
+      { offsetMs: 6 * 3_600_000 - 1, amount: 10000, expectedPct: 0, expectedRefund: 0 },
+      // Odd paise floor rounding: 10001 * 90 / 100 = 9000.9 -> 9000
+      { offsetMs: 25 * 3_600_000, amount: 10001, expectedPct: 90, expectedRefund: 9000 },
+      // 100% policy
+      { offsetMs: 1_000, amount: 12345, expectedPct: 0, expectedRefund: 0 },
+      // After departure -> 0
+      { offsetMs: -1_000, amount: 10000, expectedPct: 0, expectedRefund: 0 },
+    ];
+
+    for (const tc of cases) {
+      const now = new Date(departsAt.getTime() - tc.offsetMs);
+      const res = calculateRefund(rules, departsAt, now, tc.amount);
+      expect(res.percentApplied).toBe(tc.expectedPct);
+      expect(res.refundPaise).toBe(tc.expectedRefund);
+    }
+
+    // 100% refund tier
+    const full = calculateRefund(
+      [{ minHoursBefore: 0, refundPercent: 100 }],
+      departsAt,
+      new Date(departsAt.getTime() - 1000),
+      15777,
+    );
+    expect(full.refundPaise).toBe(15777);
   });
 });

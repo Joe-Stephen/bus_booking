@@ -25,6 +25,9 @@ import { registerOperatorRoutes } from './modules/operator/routes.js';
 import { OperatorService } from './modules/operator/service.js';
 import { registerPaymentWebhookRoutes } from './modules/payments/routes.js';
 import { PaymentsService, type PaymentsTestHooks } from './modules/payments/service.js';
+import { RefundsRepository } from './modules/refunds/repository.js';
+import { registerRefundRoutes } from './modules/refunds/routes.js';
+import { RefundsService, type NotificationHook } from './modules/refunds/service.js';
 import { TripsRepository } from './modules/trips/repository.js';
 import { registerTripRoutes } from './modules/trips/routes.js';
 import { NoopRealtimeBroadcaster, type RealtimeBroadcaster } from './realtime/socket.js';
@@ -39,12 +42,14 @@ export interface BuildAppDeps {
   rateLimiter?: InMemoryRateLimiter;
   nowFn?: () => Date;
   paymentTestHooks?: PaymentsTestHooks;
+  notificationHook?: NotificationHook;
 }
 
 export interface BuiltAppRuntime {
   app: FastifyInstance;
   operatorService?: OperatorService;
   paymentsService?: PaymentsService;
+  refundsService?: RefundsService;
   realtime: RealtimeBroadcaster;
 }
 
@@ -58,6 +63,7 @@ export function buildAppWithRuntime({
   rateLimiter,
   nowFn,
   paymentTestHooks,
+  notificationHook,
 }: BuildAppDeps): BuiltAppRuntime {
   const app = Fastify({
     logger: {
@@ -175,6 +181,17 @@ export function buildAppWithRuntime({
     nowFn,
     testHooks: paymentTestHooks,
   });
+  const refundsRepo = new RefundsRepository(db);
+  const refundsService = new RefundsService({
+    db,
+    repo: refundsRepo,
+    razorpay: resolvedRazorpayClient,
+    audit: auditService,
+    realtime: resolvedRealtime,
+    notifications: notificationHook,
+    logger: app.log,
+    nowFn,
+  });
 
   registerAuthRoutes(app, authService, {
     authenticate,
@@ -199,11 +216,16 @@ export function buildAppWithRuntime({
     paymentsService,
     authenticate,
   });
+  registerRefundRoutes(app, {
+    refundsService,
+    authenticate,
+    requireRoles,
+  });
   registerPaymentWebhookRoutes(app, {
     paymentsService,
   });
 
-  return { app, operatorService, paymentsService, realtime: resolvedRealtime };
+  return { app, operatorService, paymentsService, refundsService, realtime: resolvedRealtime };
 }
 
 export function buildApp(deps: BuildAppDeps): FastifyInstance {
