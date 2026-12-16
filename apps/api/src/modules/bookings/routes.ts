@@ -1,7 +1,14 @@
 import type { FastifyInstance, preHandlerHookHandler } from 'fastify';
 import { requireAuthUser } from '../../lib/auth-middleware.js';
 import type { PaymentsService } from '../payments/service.js';
-import { bookingIdParamSchema, createBookingSchema, myBookingsQuerySchema } from './schemas.js';
+import {
+  bookingIdParamSchema,
+  createBookingSchema,
+  createRecurringBookingSchema,
+  groupIdParamSchema,
+  myBookingsQuerySchema,
+  recurringPreviewSchema,
+} from './schemas.js';
 import type { BookingsService } from './service.js';
 
 export function registerBookingRoutes(
@@ -12,6 +19,43 @@ export function registerBookingRoutes(
     authenticate: preHandlerHookHandler;
   },
 ): void {
+  app.post('/bookings/recurring/preview', async (request) => {
+    const body = recurringPreviewSchema.parse(request.body);
+    return deps.bookingsService.previewRecurringBooking(body);
+  });
+
+  app.post('/bookings/recurring', { preHandler: [deps.authenticate] }, async (request, reply) => {
+    const user = requireAuthUser(request);
+    const body = createRecurringBookingSchema.parse(request.body);
+    const rawKey = request.headers['idempotency-key'];
+    const idempotencyKey = typeof rawKey === 'string' ? rawKey : undefined;
+    const result = await deps.bookingsService.createRecurringBooking(user, body, {
+      idempotencyKey,
+      clientIp: request.ip,
+    });
+    return reply.status(201).send(result);
+  });
+
+  app.get('/booking-groups/:id', { preHandler: [deps.authenticate] }, async (request) => {
+    const user = requireAuthUser(request);
+    const { id } = groupIdParamSchema.parse(request.params);
+    return deps.bookingsService.getBookingGroupById(user, id);
+  });
+
+  app.post(
+    '/booking-groups/:id/sync-payment',
+    { preHandler: [deps.authenticate] },
+    async (request) => {
+      const user = requireAuthUser(request);
+      const { id } = groupIdParamSchema.parse(request.params);
+      const current = await deps.bookingsService.getBookingGroupById(user, id);
+      if (current.group.razorpayOrderId && current.group.status === 'pending_payment') {
+        await deps.paymentsService.syncOrderFromRazorpay(current.group.razorpayOrderId);
+      }
+      return deps.bookingsService.getBookingGroupById(user, id);
+    },
+  );
+
   app.post('/bookings', { preHandler: [deps.authenticate] }, async (request, reply) => {
     const user = requireAuthUser(request);
     const body = createBookingSchema.parse(request.body);

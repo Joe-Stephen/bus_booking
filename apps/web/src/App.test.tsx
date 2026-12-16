@@ -30,4 +30,9 @@ describe('Web PWA shell', () => {
     const html = renderToString(<App initialPath="/t/ticket_test_token_123" />);
     expect(html).toContain('Loading ticket');
   });
+
+  it('renders recurring group view when visiting /booking-groups/:id', () => {
+    const html = renderToString(<App initialPath="/booking-groups/group-uuid-1" />);
+    expect(html).toContain('Loading booking group');
+  });
 });

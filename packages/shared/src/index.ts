@@ -41,6 +41,7 @@ export const bookingGroupStatusSchema = z.enum([
   'held',
   'pending_payment',
   'confirmed',
+  'partially_cancelled',
   'expired',
   'failed',
   'cancelled',

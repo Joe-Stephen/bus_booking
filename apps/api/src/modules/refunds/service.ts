@@ -276,13 +276,12 @@ export class RefundsService {
         .limit(1)
         .executeTakeFirst();
 
-      if (!remainingActive) {
-        await trx
-          .updateTable('booking_groups')
-          .set({ status: 'cancelled', updated_at: now })
-          .where('id', '=', booking.group_id)
-          .execute();
-      }
+      const nextGroupStatus = remainingActive ? 'partially_cancelled' : 'cancelled';
+      await trx
+        .updateTable('booking_groups')
+        .set({ status: nextGroupStatus, updated_at: now })
+        .where('id', '=', booking.group_id)
+        .execute();
 
       const updatedTrip = await trx
         .updateTable('trips')
@@ -473,13 +472,12 @@ export class RefundsService {
           .limit(1)
           .executeTakeFirst();
 
-        if (!remainingActive) {
-          await trx
-            .updateTable('booking_groups')
-            .set({ status: 'cancelled', updated_at: now })
-            .where('id', '=', b.group_id)
-            .execute();
-        }
+        const nextGroupStatus = remainingActive ? 'partially_cancelled' : 'cancelled';
+        await trx
+          .updateTable('booking_groups')
+          .set({ status: nextGroupStatus, updated_at: now })
+          .where('id', '=', b.group_id)
+          .execute();
 
         const refund = await trx
           .insertInto('refunds')
