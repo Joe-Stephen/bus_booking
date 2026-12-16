@@ -1,6 +1,6 @@
 import { formatPaiseToInr, type AuthUser, type RefundRule } from '@bus-booking/shared';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { apiRequest, setAccessToken } from '../api';
+import { apiRequest, getAccessToken, setAccessToken } from '../api';
 import { MapView } from '../components/MapView';
 import { renderQrSvg } from '../lib/qr-svg';
 
@@ -120,7 +120,35 @@ interface FleetActiveItem {
   eta: { nextStopName: string; etaSeconds: number } | null;
 }
 
-type TabKey = 'routes' | 'buses' | 'drivers' | 'schedules' | 'refunds' | 'trips' | 'qr' | 'fleet';
+interface OperatorPayoutItem {
+  id: string;
+  periodStart: string;
+  periodEnd: string;
+  grossPaise: number;
+  refundsPaise: number;
+  commissionPaise: number;
+  gatewayFeePaise: number;
+  carryForwardInPaise: number;
+  netPaise: number;
+  status: string;
+  bankReference: string | null;
+}
+
+interface OperatorPayoutOverview {
+  items: OperatorPayoutItem[];
+  pendingSummary: {
+    grossPaise: number;
+    refundsPaise: number;
+    commissionPaise: number;
+    gatewayFeePaise: number;
+    carryForwardInPaise: number;
+    netPaise: number;
+  };
+  nextPayoutDate: string;
+}
+
+type TabKey =
+  'routes' | 'buses' | 'drivers' | 'schedules' | 'refunds' | 'trips' | 'qr' | 'fleet' | 'payouts';
 
 export function OperatorDashboard() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -186,10 +214,16 @@ export function OperatorDashboard() {
   const [verifyCode, setVerifyCode] = useState('');
   const [verifiedTicket, setVerifiedTicket] = useState<VerifiedTicket | null>(null);
   const [fleetActive, setFleetActive] = useState<FleetActiveItem[]>([]);
+  const [payoutOverview, setPayoutOverview] = useState<OperatorPayoutOverview | null>(null);
 
   const loadFleet = useCallback(async () => {
     const res = await apiRequest<{ items: FleetActiveItem[] }>('/operator/tracking/active');
     setFleetActive(res.items);
+  }, []);
+
+  const loadPayouts = useCallback(async () => {
+    const res = await apiRequest<OperatorPayoutOverview>('/operator/payouts?limit=25');
+    setPayoutOverview(res);
   }, []);
 
   const loadAll = useCallback(async () => {
@@ -559,6 +593,7 @@ export function OperatorDashboard() {
             ['trips', 'Upcoming Trips'],
             ['qr', 'QR & Verify'],
             ['fleet', 'Live Fleet Map'],
+            ['payouts', 'Payouts'],
           ] as Array<[TabKey, string]>
         ).map(([key, label]) => (
           <button
@@ -568,6 +603,8 @@ export function OperatorDashboard() {
             onClick={() => {
               setActiveTab(key);
               if (key === 'fleet') void loadFleet().catch((err: Error) => setError(err.message));
+              if (key === 'payouts')
+                void loadPayouts().catch((err: Error) => setError(err.message));
             }}
           >
             {label}
@@ -1339,6 +1376,82 @@ export function OperatorDashboard() {
                 heading: f.latestLocation!.heading,
               }))}
           />
+        </div>
+      )}
+
+      {activeTab === 'payouts' && (
+        <div className="card">
+          <h3>Payouts & Pending Balance</h3>
+          {payoutOverview ? (
+            <>
+              <p>
+                Pending Unsettled Net (pre-tax):{' '}
+                <strong>{formatPaiseToInr(payoutOverview.pendingSummary.netPaise)}</strong> | Next
+                Scheduled Payout: <strong>{payoutOverview.nextPayoutDate}</strong>
+              </p>
+              <div className="table-scroll">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Period</th>
+                      <th>Gross</th>
+                      <th>Refunds</th>
+                      <th>Commission</th>
+                      <th>Fee</th>
+                      <th>Net</th>
+                      <th>Status</th>
+                      <th>Statement</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {payoutOverview.items.map((p) => (
+                      <tr key={p.id}>
+                        <td>
+                          {p.periodStart} → {p.periodEnd}
+                        </td>
+                        <td>{formatPaiseToInr(p.grossPaise)}</td>
+                        <td>-{formatPaiseToInr(p.refundsPaise)}</td>
+                        <td>-{formatPaiseToInr(p.commissionPaise)}</td>
+                        <td>-{formatPaiseToInr(p.gatewayFeePaise)}</td>
+                        <td>
+                          <strong>{formatPaiseToInr(p.netPaise)}</strong>
+                        </td>
+                        <td>
+                          {p.status}
+                          {p.bankReference ? ` (${p.bankReference})` : ''}
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            className="btn btn-secondary btn-small"
+                            onClick={() => {
+                              const tok = getAccessToken();
+                              void fetch(`/operator/payouts/${p.id}/statement.csv`, {
+                                headers: tok ? { authorization: `Bearer ${tok}` } : {},
+                              })
+                                .then((r) => r.blob())
+                                .then((blob) => {
+                                  const u = URL.createObjectURL(blob);
+                                  const a = document.createElement('a');
+                                  a.href = u;
+                                  a.download = `payout-${p.id}.csv`;
+                                  a.click();
+                                  URL.revokeObjectURL(u);
+                                });
+                            }}
+                          >
+                            Download CSV
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            <p className="muted">Loading payout history...</p>
+          )}
         </div>
       )}
     </section>

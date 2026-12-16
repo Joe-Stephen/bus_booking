@@ -8,6 +8,7 @@ import type {
   OperatorStatus,
   PaymentStatus,
   PayoutFrequency,
+  PayoutStatus,
   RefundRule,
   RefundStatus,
   RouteStatus,
@@ -344,6 +345,36 @@ export interface LocationSamplesTable {
   created_at: ColumnType<Date, string | undefined, never>;
 }
 
+export interface PayoutsTable {
+  id: Generated<string>;
+  operator_id: string;
+  period_start: ColumnType<string, string, string>;
+  period_end: ColumnType<string, string, string>;
+  gross_paise: string;
+  refunds_paise: string;
+  commission_paise: string;
+  gateway_fee_paise: string;
+  carry_forward_in_paise: string;
+  net_paise: string;
+  status: Generated<PayoutStatus>;
+  bank_reference: string | null;
+  failure_reason: string | null;
+  carried_forward_to_payout_id: string | null;
+  approved_by_user_id: string | null;
+  approved_at: Date | null;
+  paid_by_user_id: string | null;
+  paid_at: Date | null;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | Date | undefined, string | Date>;
+}
+
+export interface PayoutLedgerLinksTable {
+  id: Generated<string>;
+  payout_id: string;
+  ledger_entry_id: string;
+  created_at: ColumnType<Date, string | undefined, never>;
+}
+
 export interface Database {
   schema_migrations: {
     version: string;
@@ -374,6 +405,8 @@ export interface Database {
   notification_preferences: NotificationPreferencesTable;
   notifications: NotificationsTable;
   location_samples: LocationSamplesTable;
+  payouts: PayoutsTable;
+  payout_ledger_links: PayoutLedgerLinksTable;
 }
 
 export interface DbConnection {

@@ -233,3 +233,59 @@ export function formatPaiseToInr(paise: number): string {
   const rupees = paise / 100;
   return Number.isInteger(rupees) ? `₹${rupees}` : `₹${rupees.toFixed(2)}`;
 }
+
+export const payoutStatusSchema = z.enum(['draft', 'approved', 'paid', 'failed']);
+export type PayoutStatus = z.infer<typeof payoutStatusSchema>;
+
+export interface PayoutLedgerItemInput {
+  entryType: LedgerEntryType;
+  amountPaise: number;
+}
+
+export interface PayoutSummary {
+  grossPaise: number;
+  refundsPaise: number;
+  commissionPaise: number;
+  gatewayFeePaise: number;
+  carryForwardInPaise: number;
+  netPaise: number;
+}
+
+/**
+ * Computes integer-paise operator payout totals from ledger entries.
+ * All intermediate and final values remain integer paise (pre-tax; see TODO(human)).
+ */
+export function computePayoutSummary(
+  entries: ReadonlyArray<PayoutLedgerItemInput>,
+  carryForwardInPaise = 0,
+): PayoutSummary {
+  let grossPaise = 0;
+  let refundsPaise = 0;
+  let commissionPaise = 0;
+  let gatewayFeePaise = 0;
+
+  for (const e of entries) {
+    const amt = Math.trunc(e.amountPaise);
+    if (e.entryType === 'booking_revenue') {
+      grossPaise += amt;
+    } else if (e.entryType === 'refund') {
+      refundsPaise += -amt;
+    } else if (e.entryType === 'platform_commission') {
+      commissionPaise += -amt;
+    } else if (e.entryType === 'gateway_fee' || e.entryType === 'refund_fee_adjustment') {
+      gatewayFeePaise += -amt;
+    }
+  }
+
+  const carryIn = Math.max(0, Math.trunc(carryForwardInPaise));
+  const netPaise = grossPaise - refundsPaise - commissionPaise - gatewayFeePaise - carryIn;
+
+  return {
+    grossPaise,
+    refundsPaise,
+    commissionPaise,
+    gatewayFeePaise,
+    carryForwardInPaise: carryIn,
+    netPaise,
+  };
+}

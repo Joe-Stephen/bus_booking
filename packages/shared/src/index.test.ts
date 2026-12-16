@@ -6,6 +6,7 @@ import {
   DEFAULT_MIN_FARE_PAISE,
   MAX_RECURRING_DATES,
   calculateRefund,
+  computePayoutSummary,
   formatPaiseToInr,
   gatewayFeeBearerSchema,
   indianPhoneSchema,
@@ -115,5 +116,48 @@ describe('@bus-booking/shared constants and schemas', () => {
       15777,
     );
     expect(full.refundPaise).toBe(15777);
+  });
+
+  it('computes operator payout summary across platform vs operator fee modes, refunds & negative carry-forward', () => {
+    // Mode 1: platform fee bearer -> gateway_fee = 0
+    const platformSummary = computePayoutSummary([
+      { entryType: 'booking_revenue', amountPaise: 100_000 },
+      { entryType: 'platform_commission', amountPaise: -10_000 },
+      { entryType: 'gateway_fee', amountPaise: 0 },
+      { entryType: 'booking_revenue', amountPaise: 50_000 },
+      { entryType: 'platform_commission', amountPaise: -5_000 },
+      { entryType: 'gateway_fee', amountPaise: 0 },
+      // 90% cancellation on 50,000 booking -> -45,000 refund + +4,500 commission reversal
+      { entryType: 'refund', amountPaise: -45_000 },
+      { entryType: 'platform_commission', amountPaise: 4_500 },
+    ]);
+    expect(platformSummary).toEqual({
+      grossPaise: 150_000,
+      refundsPaise: 45_000,
+      commissionPaise: 10_500,
+      gatewayFeePaise: 0,
+      carryForwardInPaise: 0,
+      netPaise: 94_500,
+    });
+
+    // Mode 2: operator fee bearer with post-payout refund producing negative carry-forward
+    const negativeSummary = computePayoutSummary(
+      [
+        { entryType: 'booking_revenue', amountPaise: 20_000 },
+        { entryType: 'platform_commission', amountPaise: -2_000 },
+        { entryType: 'gateway_fee', amountPaise: -472 },
+        { entryType: 'refund', amountPaise: -30_000 },
+        { entryType: 'platform_commission', amountPaise: 3_000 },
+      ],
+      1_500, // carryForwardInPaise
+    );
+    expect(negativeSummary).toEqual({
+      grossPaise: 20_000,
+      refundsPaise: 30_000,
+      commissionPaise: -1_000,
+      gatewayFeePaise: 472,
+      carryForwardInPaise: 1_500,
+      netPaise: -10_972,
+    });
   });
 });

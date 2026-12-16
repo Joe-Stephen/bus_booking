@@ -540,6 +540,25 @@ export class TrackingService {
     return { deletedCount: Number(res.numDeletedRows ?? 0) };
   }
 
+  async autoCompleteElapsedTrips(bufferHours = 4): Promise<{ completedCount: number }> {
+    const now = this.nowFn();
+    const cutoff = new Date(now.getTime() - bufferHours * 60 * 60 * 1000);
+    const rows = await this.db
+      .updateTable('trips')
+      .set({ status: 'completed', updated_at: now })
+      .where('status', 'in', ['scheduled', 'in_progress'])
+      .where('departs_at', '<=', cutoff)
+      .returning(['id'])
+      .execute();
+
+    for (const r of rows) {
+      this.latestByTrip.delete(r.id);
+      this.cachedEtaByTrip.delete(r.id);
+      this.realtime.emitTripStatus?.(r.id, 'completed');
+    }
+    return { completedCount: rows.length };
+  }
+
   async getPassengerTracking(tripId: string, authUser?: AuthUser, ticketToken?: string) {
     const allowed = await this.canTrackTrip(tripId, authUser, ticketToken);
     if (!allowed) {

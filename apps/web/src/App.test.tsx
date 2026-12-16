@@ -42,4 +42,9 @@ describe('Web PWA shell', () => {
     const trackHtml = renderToString(<App initialPath="/track/trip-uuid-1" />);
     expect(trackHtml).toContain('Loading live tracking');
   });
+
+  it('renders super admin login portal when visiting /admin', () => {
+    const adminHtml = renderToString(<App initialPath="/admin" />);
+    expect(adminHtml).toContain('Super Admin Portal Login');
+  });
 });

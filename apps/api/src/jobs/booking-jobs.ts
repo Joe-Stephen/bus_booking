@@ -1,6 +1,7 @@
 import type { FastifyBaseLogger } from 'fastify';
 import type { NotificationsService } from '../modules/notifications/service.js';
 import type { PaymentsService } from '../modules/payments/service.js';
+import type { PayoutsService } from '../modules/payouts/service.js';
 import type { RefundsService } from '../modules/refunds/service.js';
 import type { TrackingService } from '../modules/tracking/service.js';
 
@@ -16,6 +17,7 @@ export function startBookingJobs(
     refundsService?: RefundsService;
     notificationsService?: NotificationsService;
     trackingService?: TrackingService;
+    payoutsService?: PayoutsService;
   },
   logger: FastifyBaseLogger,
 ): { stop: () => void } {
@@ -49,12 +51,24 @@ export function startBookingJobs(
 
   const purgeSamplesTimer = deps.trackingService
     ? setInterval(() => {
-        void deps.trackingService!.purgeOldLocationSamples().catch((err: unknown) => {
-          logger.error({ err }, 'purge-location-samples job failed');
+        void (async () => {
+          await deps.trackingService!.purgeOldLocationSamples();
+          await deps.trackingService!.autoCompleteElapsedTrips();
+        })().catch((err: unknown) => {
+          logger.error({ err }, 'tracking-maintenance job failed');
         });
       }, ONE_DAY_MS)
     : null;
   purgeSamplesTimer?.unref();
+
+  const payoutDraftsTimer = deps.payoutsService
+    ? setInterval(() => {
+        void deps.payoutsService!.buildPayoutDrafts().catch((err: unknown) => {
+          logger.error({ err }, 'build-payout-drafts job failed');
+        });
+      }, ONE_DAY_MS)
+    : null;
+  payoutDraftsTimer?.unref();
 
   const retryRefundsTimer = deps.refundsService
     ? setInterval(() => {
@@ -78,6 +92,7 @@ export function startBookingJobs(
       if (notificationsTimer) clearInterval(notificationsTimer);
       if (etaTimer) clearInterval(etaTimer);
       if (purgeSamplesTimer) clearInterval(purgeSamplesTimer);
+      if (payoutDraftsTimer) clearInterval(payoutDraftsTimer);
       if (retryRefundsTimer) clearInterval(retryRefundsTimer);
       clearInterval(reconcileTimer);
     },

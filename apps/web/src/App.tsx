@@ -1,6 +1,7 @@
 import { APP_TIMEZONE, formatPaiseToInr } from '@bus-booking/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from './api';
+import { AdminDashboard } from './pages/AdminDashboard';
 import { DriverPage } from './pages/DriverPage';
 import { MyBookingsPage } from './pages/MyBookingsPage';
 import { OperatorDashboard } from './pages/OperatorDashboard';
@@ -115,6 +116,8 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
 
       {path.startsWith('/operator') ? (
         <OperatorDashboard />
+      ) : path.startsWith('/admin') ? (
+        <AdminDashboard />
       ) : path.startsWith('/driver') ? (
         <DriverPage />
       ) : path === '/my-bookings' ? (

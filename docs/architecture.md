@@ -142,9 +142,10 @@ Channels: FCM/Web Push (default, free), email (optional), SMS only for OTP and c
 ### 4.8 Operator payouts
 
 - Per-operator `payout_frequency` and `payout_day` (default weekly).
-- A scheduled job creates a `draft` payout covering **trips completed** in the period: gross revenue − refunds − platform commission − gateway fees (per `gateway_fee_bearer`) = net. Trips cancelled/refunded within the period are netted; refunds after a payout reduce the next one.
-- Super admin reviews and **approves**; payment to the operator's bank is made via bank transfer or a payout API (initially semi-manual), then marked `paid` with a reference. Every step writes ledger entries and audit logs.
-- Include a downloadable payout statement (CSV/PDF) listing each booking.
+- A scheduled daily job (`build-payout-drafts` after `autoCompleteElapsedTrips`) creates a `draft` payout covering **trips completed** (and cancelled trips) whose ledger entries have not yet been linked in `payout_ledger_links`: `grossPaise - refundsPaise - commissionPaise - gatewayFeePaise - carryForwardInPaise = netPaise` (pure pre-tax integer-paise calculation via `computePayoutSummary`).
+- Negative-net drafts (`netPaise < 0`) cannot be approved/paid out and automatically carry forward (`carried_forward_to_payout_id`) into subsequent payout cycles; `payout_ledger_links (ledger_entry_id UNIQUE)` guarantees zero double payouts while preserving the immutable `ledger_entries` append-only trigger.
+- Super admin reviews and **approves** (`/admin`), makes bank transfer via semi-manual NEFT/IMPS initially, then marks `paid` with a bank reference (inserting an append-only `payout` debit row in `ledger_entries` + audit log).
+- Includes JSON statement (`GET /operator/payouts/:id` / `GET /admin/payouts/:id`) and downloadable CSV statement (`statement.csv`) with explicit `TODO(human)` tax/GST notes.
 
 ## 5. API surface (REST, JSON)
 
@@ -169,11 +170,11 @@ Driver:
 Operator:
 
 - `GET /operator/me`, CRUD: `/operator/buses`, `/operator/routes` (integrated stops + `route_stop_fares`), `/operator/stops`, `/operator/schedules`, `/operator/drivers`, `/operator/driver-assignments`, `/operator/refund-policy`
-- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/generate`, `POST /operator/trips/:id/cancel`, `GET /operator/qr-tokens`, `POST /operator/buses/:id/qr/rotate`, `POST /operator/routes/:id/qr/rotate`, `GET /operator/tickets/verify`, `GET /operator/tracking/active`, `GET /operator/payouts`
+- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/generate`, `POST /operator/trips/:id/cancel`, `GET /operator/qr-tokens`, `POST /operator/buses/:id/qr/rotate`, `POST /operator/routes/:id/qr/rotate`, `GET /operator/tickets/verify`, `GET /operator/tracking/active`, `GET /operator/payouts`, `GET /operator/payouts/:id`, `GET /operator/payouts/:id/statement.csv`
 
 Super admin:
 
-- `/admin/operators`, `/admin/payouts` (list, approve, mark paid), `/admin/settings`, `/admin/audit-log`
+- `/admin/operators`, `GET /admin/payouts`, `POST /admin/payouts/generate`, `GET /admin/payouts/:id`, `GET /admin/payouts/:id/statement.csv`, `POST /admin/payouts/:id/approve`, `POST /admin/payouts/:id/mark-paid`, `POST /admin/payouts/:id/mark-failed`, `GET /admin/reconciliation`, `/admin/settings`, `/admin/audit-log`
 
 All list endpoints are paginated. All mutating endpoints accept an `Idempotency-Key` header where retries are plausible (booking creation, cancel).
 
