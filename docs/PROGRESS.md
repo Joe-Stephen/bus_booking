@@ -2,10 +2,10 @@
 
 ## Current
 
-- Phase: 3 - Booking and payment
+- Phase: 3 - Booking and payment (awaiting CP2 human Razorpay test-mode confirmation)
 - Branch: phase-3-booking-payment
 - Last updated: 2026-12-16
-- Next action: Implement Phase 3 schema, Razorpay integration, webhooks, ledger, jobs, and UI
+- Next action: Human CP2 walkthrough (or confirm to proceed to Phase 4), then merge & tag phase-3-done
 
 ## Phase status
 
@@ -14,8 +14,7 @@
 | 0     | Setup and tooling        | DONE                                         | phase-0-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 2/2, api 7/7, web 1/1); `pnpm db:migrate`/`rollback`/`reset` PASS; `pnpm test:integration` PASS (api 2/2 on Postgres 19); `curl http://127.0.0.1:3000/health` 200 OK |
 | 1     | Foundation               | DONE                                         | phase-1-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 3/3, api 16/16, web 1/1); `pnpm test:integration` PASS (5/5 on Postgres 19); curl walkthrough + DB hash check PASS                                                   |
 | 2     | Operator setup           | DONE                                         | phase-2-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 4/4, api 18/18, web 2/2); `pnpm test:integration` PASS (8/8 on Postgres 19); `seed:demo` idempotent (60 trips, 6 stop-fares); `GET /trips` verified                  |
-| 3     | Booking and payment      | IN_PROGRESS                                  |              | CP1 approved; implementing schema, Razorpay orders/webhooks, ledger, and tests                                                                                                                                                                            |
-| 3     | Booking and payment      | IN_PROGRESS                                  |              | CP1 approved; implementing schema, Razorpay orders/webhooks, ledger, and tests                                                                                                                                                                            |
+| 3     | Booking and payment      | IN_PROGRESS                                  |              | `pnpm lint`/`typecheck`/`build` PASS; `pnpm test` PASS (27/27); `pnpm test:integration` PASS (13 passed, 1 live-RZP skipped); 20/20 consecutive concurrency runs PASS; awaiting CP2                                                                       |
 | 4     | Cancellation and refunds | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 5     | Appless QR booking       | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 6     | Notifications            | TODO                                         |              |                                                                                                                                                                                                                                                           |
