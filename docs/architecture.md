@@ -141,7 +141,7 @@ Auth: `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/login` (sta
 
 Public / customer:
 
-- `GET /trips`, `GET /trips/:id`
+- `GET /trips` (`?from=&to=&date=&page=&limit=`), `GET /trips/:id` (returns ordered stops and stop-to-stop fare pairs)
 - `POST /bookings` (single), `POST /bookings/recurring`
 - `POST /bookings/:id/cancel`, `GET /bookings/:id`, `GET /me/bookings`
 - `GET /q/:qrToken` (resolve QR), `GET /t/:ticketToken` (ticket view)
@@ -157,8 +157,8 @@ Driver:
 
 Operator:
 
-- `GET /operator/me`, CRUD: `/operator/buses`, `/routes`, `/stops`, `/schedules`, `/drivers`, `/refund-policy`
-- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/:id/cancel`, `GET /operator/payouts`
+- `GET /operator/me`, CRUD: `/operator/buses`, `/operator/routes` (integrated stops + `route_stop_fares`), `/operator/stops`, `/operator/schedules`, `/operator/drivers`, `/operator/driver-assignments`, `/operator/refund-policy`
+- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/generate`, `POST /operator/trips/:id/cancel`, `GET /operator/payouts`
 
 Super admin:
 

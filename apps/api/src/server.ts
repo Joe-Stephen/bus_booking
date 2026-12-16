@@ -1,6 +1,11 @@
 import { buildApp } from './app.js';
 import { loadEnv } from './config/env.js';
 import { checkDbHealth, createDb } from './db/database.js';
+import { startTripGenerationJob } from './jobs/generate-trips.js';
+import { AuditRepository } from './modules/audit/repository.js';
+import { AuditService } from './modules/audit/service.js';
+import { OperatorRepository } from './modules/operator/repository.js';
+import { OperatorService } from './modules/operator/service.js';
 
 async function start(): Promise<void> {
   const env = loadEnv();
@@ -11,8 +16,16 @@ async function start(): Promise<void> {
     checkDb: () => checkDbHealth(pool),
   });
 
+  const operatorService = new OperatorService({
+    db,
+    repo: new OperatorRepository(db),
+    audit: new AuditService(new AuditRepository(db)),
+  });
+  const tripJob = startTripGenerationJob(operatorService, app.log);
+
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'Shutting down API server');
+    tripJob.stop();
     await app.close();
     await db.destroy();
     process.exit(0);

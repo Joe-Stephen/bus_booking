@@ -5,6 +5,7 @@ export const DEFAULT_HOLD_MINUTES = 5;
 export const DEFAULT_COMMISSION_BPS = 1000;
 export const DEFAULT_MIN_FARE_PAISE = 10_000;
 export const MAX_RECURRING_DATES = 31;
+export const TRIP_GENERATION_WINDOW_DAYS = 30;
 
 export const userRoleSchema = z.enum(['super_admin', 'operator_admin', 'driver', 'customer']);
 export type UserRole = z.infer<typeof userRoleSchema>;
@@ -20,6 +21,73 @@ export type GatewayFeeBearer = z.infer<typeof gatewayFeeBearerSchema>;
 
 export const payoutFrequencySchema = z.enum(['weekly', 'biweekly', 'monthly']);
 export type PayoutFrequency = z.infer<typeof payoutFrequencySchema>;
+
+export const routeStatusSchema = z.enum(['active', 'inactive']);
+export type RouteStatus = z.infer<typeof routeStatusSchema>;
+
+export const busStatusSchema = z.enum(['active', 'inactive']);
+export type BusStatus = z.infer<typeof busStatusSchema>;
+
+export const scheduleStatusSchema = z.enum(['active', 'paused', 'archived']);
+export type ScheduleStatus = z.infer<typeof scheduleStatusSchema>;
+
+export const tripStatusSchema = z.enum(['scheduled', 'in_progress', 'completed', 'cancelled']);
+export type TripStatus = z.infer<typeof tripStatusSchema>;
+
+export const refundRuleSchema = z.object({
+  minHoursBefore: z
+    .number()
+    .int()
+    .min(0)
+    .max(24 * 365),
+  refundPercent: z.number().int().min(0).max(100),
+});
+export type RefundRule = z.infer<typeof refundRuleSchema>;
+
+export const refundRulesSchema = z
+  .array(refundRuleSchema)
+  .min(1, 'At least one refund tier is required')
+  .max(20)
+  .superRefine((rules, ctx) => {
+    const seenHours = new Set<number>();
+    for (let i = 0; i < rules.length; i++) {
+      const rule = rules[i];
+      if (!rule) continue;
+      if (seenHours.has(rule.minHoursBefore)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [i, 'minHoursBefore'],
+          message: 'Duplicate minHoursBefore threshold',
+        });
+      }
+      seenHours.add(rule.minHoursBefore);
+
+      if (i > 0) {
+        const prev = rules[i - 1];
+        if (prev && rule.minHoursBefore >= prev.minHoursBefore) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [i, 'minHoursBefore'],
+            message: 'Thresholds must be sorted in strictly descending order of minHoursBefore',
+          });
+        }
+        if (prev && rule.refundPercent > prev.refundPercent) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [i, 'refundPercent'],
+            message: 'Refund percent cannot increase as departure approaches',
+          });
+        }
+      }
+    }
+    if (!seenHours.has(0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [rules.length - 1, 'minHoursBefore'],
+        message: 'Refund policy must include a 0-hour fallback tier (minHoursBefore: 0)',
+      });
+    }
+  });
 
 export function normalizeIndianPhone(raw: string): string {
   const cleaned = raw.trim().replace(/[\s-]/g, '');
@@ -77,3 +145,8 @@ export const healthResponseSchema = z.object({
   timestamp: z.string(),
 });
 export type HealthResponse = z.infer<typeof healthResponseSchema>;
+
+export function formatPaiseToInr(paise: number): string {
+  const rupees = paise / 100;
+  return Number.isInteger(rupees) ? `₹${rupees}` : `₹${rupees.toFixed(2)}`;
+}
