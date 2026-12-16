@@ -1,0 +1,27 @@
+{
+  "name": "@bus-booking/db",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/migrate.js",
+  "types": "./dist/migrate.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/migrate.d.ts",
+      "default": "./dist/migrate.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "migrate": "tsx migrate.ts up",
+    "rollback": "tsx migrate.ts down",
+    "reset": "tsx migrate.ts reset",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "pg": "^8.16.0"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.15.0"
+  }
+}

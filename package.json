@@ -1,0 +1,33 @@
+{
+  "name": "bus-booking",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0",
+    "pnpm": ">=10.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm -r --parallel dev",
+    "build": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/db build && pnpm --filter @bus-booking/api build && pnpm --filter @bus-booking/web build",
+    "lint": "eslint . && prettier --check .",
+    "format": "prettier --write .",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/shared test && pnpm --filter @bus-booking/api test && pnpm --filter @bus-booking/web test",
+    "test:integration": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/db build && pnpm --filter @bus-booking/api test:integration",
+    "db:migrate": "pnpm --filter @bus-booking/db migrate",
+    "db:rollback": "pnpm --filter @bus-booking/db rollback",
+    "db:reset": "pnpm --filter @bus-booking/db reset"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "eslint": "^9.39.0",
+    "eslint-config-prettier": "^10.1.0",
+    "prettier": "^3.7.0",
+    "tsx": "^4.21.0",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.48.0",
+    "vitest": "^4.0.0"
+  }
+}
