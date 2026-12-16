@@ -1,7 +1,9 @@
 import { APP_TIMEZONE, formatPaiseToInr } from '@bus-booking/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from './api';
+import { MyBookingsPage } from './pages/MyBookingsPage';
 import { OperatorDashboard } from './pages/OperatorDashboard';
+import { TripBookingPage } from './pages/TripBookingPage';
 
 interface PublicTripSummary {
   id: string;
@@ -56,6 +58,9 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
     }
   }
 
+  const tripMatch = /^\/trips\/([^/]+)$/.exec(path);
+  const bookingMatch = /^\/bookings\/([^/]+)$/.exec(path);
+
   return (
     <main className="app-shell">
       <header className="top-nav">
@@ -73,6 +78,13 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
           </button>
           <button
             type="button"
+            className={`btn btn-small ${path === '/my-bookings' ? '' : 'btn-secondary'}`}
+            onClick={() => navigate('/my-bookings')}
+          >
+            My Tickets
+          </button>
+          <button
+            type="button"
             className={`btn btn-small ${path.startsWith('/operator') ? '' : 'btn-secondary'}`}
             onClick={() => navigate('/operator')}
           >
@@ -83,6 +95,12 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
 
       {path.startsWith('/operator') ? (
         <OperatorDashboard />
+      ) : path === '/my-bookings' ? (
+        <MyBookingsPage onNavigate={navigate} />
+      ) : tripMatch?.[1] ? (
+        <TripBookingPage tripId={tripMatch[1]} onNavigate={navigate} />
+      ) : bookingMatch?.[1] ? (
+        <TripBookingPage initialBookingId={bookingMatch[1]} onNavigate={navigate} />
       ) : (
         <section>
           <div className="card">
@@ -120,7 +138,14 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
 
           {trips.map((t) => (
             <div key={t.id} className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: '0.5rem',
+                }}
+              >
                 <div>
                   <strong>{t.operatorName}</strong> — {t.routeName}
                   <div className="muted">
@@ -133,6 +158,14 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
                   <div className="muted">
                     {t.seatsAvailable}/{t.seatsTotal} seats left
                   </div>
+                  <button
+                    type="button"
+                    className="btn btn-small"
+                    style={{ marginTop: '0.35rem' }}
+                    onClick={() => navigate(`/trips/${t.id}`)}
+                  >
+                    Book Seats
+                  </button>
                 </div>
               </div>
             </div>

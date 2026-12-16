@@ -7,6 +7,7 @@ import type { Database } from './db/database.js';
 import { createAuthGuards } from './lib/auth-middleware.js';
 import { registerErrorHandler } from './lib/errors.js';
 import { InMemoryRateLimiter } from './lib/rate-limit.js';
+import { HttpRazorpayClient, type RazorpayClient } from './lib/razorpay.js';
 import { DevConsoleSmsProvider, TwilioSmsProvider, type SmsProvider } from './lib/sms.js';
 import { AdminRepository } from './modules/admin/repository.js';
 import { registerAdminRoutes } from './modules/admin/routes.js';
@@ -16,33 +17,48 @@ import { AuditService } from './modules/audit/service.js';
 import { AuthRepository } from './modules/auth/repository.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
+import { BookingsRepository } from './modules/bookings/repository.js';
+import { registerBookingRoutes } from './modules/bookings/routes.js';
+import { BookingsService } from './modules/bookings/service.js';
 import { OperatorRepository } from './modules/operator/repository.js';
 import { registerOperatorRoutes } from './modules/operator/routes.js';
 import { OperatorService } from './modules/operator/service.js';
+import { registerPaymentWebhookRoutes } from './modules/payments/routes.js';
+import { PaymentsService, type PaymentsTestHooks } from './modules/payments/service.js';
 import { TripsRepository } from './modules/trips/repository.js';
 import { registerTripRoutes } from './modules/trips/routes.js';
+import { NoopRealtimeBroadcaster, type RealtimeBroadcaster } from './realtime/socket.js';
 
 export interface BuildAppDeps {
   env: AppEnv;
   checkDb: () => Promise<boolean>;
   db?: Kysely<Database>;
   smsProvider?: SmsProvider;
+  razorpayClient?: RazorpayClient;
+  realtime?: RealtimeBroadcaster;
   rateLimiter?: InMemoryRateLimiter;
   nowFn?: () => Date;
+  paymentTestHooks?: PaymentsTestHooks;
 }
 
-export interface AppContext {
+export interface BuiltAppRuntime {
+  app: FastifyInstance;
   operatorService?: OperatorService;
+  paymentsService?: PaymentsService;
+  realtime: RealtimeBroadcaster;
 }
 
-export function buildApp({
+export function buildAppWithRuntime({
   env,
   checkDb,
   db,
   smsProvider,
+  razorpayClient,
+  realtime,
   rateLimiter,
   nowFn,
-}: BuildAppDeps): FastifyInstance {
+  paymentTestHooks,
+}: BuildAppDeps): BuiltAppRuntime {
   const app = Fastify({
     logger: {
       level: env.LOG_LEVEL,
@@ -83,70 +99,113 @@ export function buildApp({
     return reply.status(dbUp ? 200 : 503).send(payload);
   });
 
-  if (db) {
-    const resolvedSmsProvider: SmsProvider =
-      smsProvider ??
-      (env.SMS_PROVIDER === 'twilio'
-        ? new TwilioSmsProvider(
-            {
-              accountSid: env.TWILIO_ACCOUNT_SID,
-              authToken: env.TWILIO_AUTH_TOKEN,
-              fromNumber: env.TWILIO_FROM_NUMBER,
-            },
-            app.log,
-          )
-        : new DevConsoleSmsProvider(app.log, env.NODE_ENV));
+  const resolvedRealtime = realtime ?? new NoopRealtimeBroadcaster();
 
-    const resolvedRateLimiter =
-      rateLimiter ?? new InMemoryRateLimiter(nowFn ? () => nowFn().getTime() : undefined);
-
-    const { authenticate, requireRoles } = createAuthGuards(db, env.JWT_SECRET);
-    const auditRepo = new AuditRepository(db);
-    const auditService = new AuditService(auditRepo);
-    const authRepo = new AuthRepository(db);
-    const authService = new AuthService({
-      db,
-      repo: authRepo,
-      sms: resolvedSmsProvider,
-      rateLimiter: resolvedRateLimiter,
-      env,
-      nowFn,
-    });
-    const adminRepo = new AdminRepository(db);
-    const adminService = new AdminService({
-      db,
-      repo: adminRepo,
-      audit: auditService,
-      env,
-    });
-    const operatorRepo = new OperatorRepository(db);
-    const operatorService = new OperatorService({
-      db,
-      repo: operatorRepo,
-      audit: auditService,
-      nowFn,
-    });
-    const tripsRepo = new TripsRepository(db);
-
-    registerAuthRoutes(app, authService, {
-      authenticate,
-      secureCookies: env.NODE_ENV === 'production',
-    });
-    registerAdminRoutes(app, {
-      adminService,
-      auditService,
-      requireRoles,
-    });
-    registerOperatorRoutes(app, {
-      adminRepo,
-      operatorService,
-      requireRoles,
-    });
-    registerTripRoutes(app, {
-      tripsRepo,
-      nowFn,
-    });
+  if (!db) {
+    return { app, realtime: resolvedRealtime };
   }
 
-  return app;
+  const resolvedSmsProvider: SmsProvider =
+    smsProvider ??
+    (env.SMS_PROVIDER === 'twilio'
+      ? new TwilioSmsProvider(
+          {
+            accountSid: env.TWILIO_ACCOUNT_SID,
+            authToken: env.TWILIO_AUTH_TOKEN,
+            fromNumber: env.TWILIO_FROM_NUMBER,
+          },
+          app.log,
+        )
+      : new DevConsoleSmsProvider(app.log, env.NODE_ENV));
+
+  const resolvedRazorpayClient: RazorpayClient =
+    razorpayClient ??
+    new HttpRazorpayClient(
+      { keyId: env.RAZORPAY_KEY_ID, keySecret: env.RAZORPAY_KEY_SECRET },
+      app.log,
+    );
+
+  const resolvedRateLimiter =
+    rateLimiter ?? new InMemoryRateLimiter(nowFn ? () => nowFn().getTime() : undefined);
+
+  const { authenticate, requireRoles } = createAuthGuards(db, env.JWT_SECRET);
+  const auditRepo = new AuditRepository(db);
+  const auditService = new AuditService(auditRepo);
+  const authRepo = new AuthRepository(db);
+  const authService = new AuthService({
+    db,
+    repo: authRepo,
+    sms: resolvedSmsProvider,
+    rateLimiter: resolvedRateLimiter,
+    env,
+    nowFn,
+  });
+  const adminRepo = new AdminRepository(db);
+  const adminService = new AdminService({
+    db,
+    repo: adminRepo,
+    audit: auditService,
+    env,
+  });
+  const operatorRepo = new OperatorRepository(db);
+  const operatorService = new OperatorService({
+    db,
+    repo: operatorRepo,
+    audit: auditService,
+    nowFn,
+  });
+  const tripsRepo = new TripsRepository(db);
+  const bookingsRepo = new BookingsRepository(db);
+  const bookingsService = new BookingsService({
+    db,
+    repo: bookingsRepo,
+    razorpay: resolvedRazorpayClient,
+    realtime: resolvedRealtime,
+    env,
+    logger: app.log,
+    nowFn,
+  });
+  const paymentsService = new PaymentsService({
+    db,
+    razorpay: resolvedRazorpayClient,
+    audit: auditService,
+    realtime: resolvedRealtime,
+    env,
+    logger: app.log,
+    nowFn,
+    testHooks: paymentTestHooks,
+  });
+
+  registerAuthRoutes(app, authService, {
+    authenticate,
+    secureCookies: env.NODE_ENV === 'production',
+  });
+  registerAdminRoutes(app, {
+    adminService,
+    auditService,
+    requireRoles,
+  });
+  registerOperatorRoutes(app, {
+    adminRepo,
+    operatorService,
+    requireRoles,
+  });
+  registerTripRoutes(app, {
+    tripsRepo,
+    nowFn,
+  });
+  registerBookingRoutes(app, {
+    bookingsService,
+    paymentsService,
+    authenticate,
+  });
+  registerPaymentWebhookRoutes(app, {
+    paymentsService,
+  });
+
+  return { app, operatorService, paymentsService, realtime: resolvedRealtime };
+}
+
+export function buildApp(deps: BuildAppDeps): FastifyInstance {
+  return buildAppWithRuntime(deps).app;
 }

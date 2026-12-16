@@ -13,6 +13,8 @@ export type ErrorCode =
   | 'FORBIDDEN'
   | 'NOT_FOUND'
   | 'CONFLICT'
+  | 'SEATS_UNAVAILABLE'
+  | 'PAYMENT_PROVIDER_ERROR'
   | 'RATE_LIMITED'
   | 'INTERNAL_SERVER_ERROR';
 

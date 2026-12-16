@@ -1,31 +1,43 @@
-import { buildApp } from './app.js';
+import { buildAppWithRuntime } from './app.js';
 import { loadEnv } from './config/env.js';
 import { checkDbHealth, createDb } from './db/database.js';
+import { startBookingJobs } from './jobs/booking-jobs.js';
 import { startTripGenerationJob } from './jobs/generate-trips.js';
-import { AuditRepository } from './modules/audit/repository.js';
-import { AuditService } from './modules/audit/service.js';
-import { OperatorRepository } from './modules/operator/repository.js';
-import { OperatorService } from './modules/operator/service.js';
+import { createSocketRealtime, type RealtimeBroadcaster } from './realtime/socket.js';
 
 async function start(): Promise<void> {
   const env = loadEnv();
   const { db, pool } = createDb(env.DATABASE_URL);
-  const app = buildApp({
+
+  // Late-binding holder so Fastify routes and Socket.io share the attached HTTP server
+  const liveRealtimeRef: { current?: RealtimeBroadcaster } = {};
+  const realtimeProxy: RealtimeBroadcaster = {
+    emitSeatsUpdate(tripId, seatsAvailable) {
+      liveRealtimeRef.current?.emitSeatsUpdate(tripId, seatsAvailable);
+    },
+    async close() {
+      await liveRealtimeRef.current?.close();
+    },
+  };
+
+  const { app, operatorService, paymentsService } = buildAppWithRuntime({
     env,
     db,
     checkDb: () => checkDbHealth(pool),
+    realtime: realtimeProxy,
   });
 
-  const operatorService = new OperatorService({
-    db,
-    repo: new OperatorRepository(db),
-    audit: new AuditService(new AuditRepository(db)),
-  });
-  const tripJob = startTripGenerationJob(operatorService, app.log);
+  const liveRealtime = createSocketRealtime(app.server, env.APP_BASE_URL, app.log);
+  liveRealtimeRef.current = liveRealtime;
+
+  const tripJob = operatorService ? startTripGenerationJob(operatorService, app.log) : null;
+  const bookingJobs = paymentsService ? startBookingJobs(paymentsService, app.log) : null;
 
   const shutdown = async (signal: string): Promise<void> => {
     app.log.info({ signal }, 'Shutting down API server');
-    tripJob.stop();
+    tripJob?.stop();
+    bookingJobs?.stop();
+    await liveRealtime.close();
     await app.close();
     await db.destroy();
     process.exit(0);

@@ -12,7 +12,14 @@ export default defineConfig({
       '/auth': apiProxyTarget,
       '/operator': apiProxyTarget,
       '/trips': apiProxyTarget,
+      '/bookings': apiProxyTarget,
+      '/me': apiProxyTarget,
+      '/payments': apiProxyTarget,
       '/admin': apiProxyTarget,
+      '/socket.io': {
+        target: apiProxyTarget,
+        ws: true,
+      },
     },
   },
 });

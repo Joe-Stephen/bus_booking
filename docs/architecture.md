@@ -86,9 +86,20 @@ Key indexes: `trips (operator_id, service_date, route_id)`, `trips (departs_at)`
 2. Server (one DB transaction): atomically decrement `seats_available`, compute `amount_paise` from the route/schedule stop-to-stop fare (enforcing configurable minimum fare, default ₹100 = `10000` paise per seat), create `booking_group` + `booking` with status `held`, `hold_expires_at = now + HOLD_MINUTES` (default 5 min), snapshot the operator's refund policy onto the booking.
 3. Server creates a Razorpay **order** for the server-computed total, stores `payments` row (`created`), sets booking `pending_payment`. Returns order details to the client.
 4. Client opens Razorpay Checkout (UPI intent preferred on mobile).
-5. **Webhook `payment.captured`** (verified signature, deduplicated by event ID): in one transaction mark payment `captured`, bookings `confirmed`, write ledger entries (revenue, gateway fee, commission), enqueue notification.
-6. On `payment.failed` or hold expiry: release seats in the same transaction as marking the booking `failed`/`expired`.
-7. Edge case: payment captured after the hold expired. If seats are still available, re-reserve and confirm; otherwise **auto-refund in full** and notify the user.
+5. **Webhook `payment.captured` / `order.paid`** (raw-body `X-Razorpay-Signature` verified, deduplicated by `X-Razorpay-Event-Id` in `webhook_events`): in one transaction mark payment `captured`, bookings `confirmed`, write append-only ledger entries (`booking_revenue`, `platform_commission`, `gateway_fee`), enqueue notification. (`POST /bookings/:id/sync-payment` performs an equivalent server-side fetch from Razorpay without trusting client state.)
+6. On `payment.failed` or hold expiry (`expire-holds`): release seats in the same transaction as marking the booking `failed`/`expired` and broadcast `seats:update`.
+7. Edge case: payment captured after the hold expired. If seats are still available, re-reserve atomically via savepoint and confirm; otherwise mark `captured` and **auto-refund in full** (`refunded_full`) via Razorpay Refunds API.
+
+```
+  held ──[order failed]──> failed (+ seats returned)
+   │
+   ▼ [Razorpay order created]
+  pending_payment ──[payment.captured / order.paid / reconcile]──> confirmed + ledger
+   │        │
+   │        └──[payment.failed]──> failed (+ seats returned)
+   └──[hold_expires_at <= now]──> expired (+ seats returned)
+                                      └──[late capture]──> re-reserve ? confirmed : auto-refund full
+```
 
 ### 4.3 Recurring booking
 
@@ -143,7 +154,7 @@ Public / customer:
 
 - `GET /trips` (`?from=&to=&date=&page=&limit=`), `GET /trips/:id` (returns ordered stops and stop-to-stop fare pairs)
 - `POST /bookings` (single), `POST /bookings/recurring`
-- `POST /bookings/:id/cancel`, `GET /bookings/:id`, `GET /me/bookings`
+- `POST /bookings/:id/cancel`, `GET /bookings/:id`, `POST /bookings/:id/sync-payment`, `GET /me/bookings`
 - `GET /q/:qrToken` (resolve QR), `GET /t/:ticketToken` (ticket view)
 - `POST /devices` (register push token)
 
