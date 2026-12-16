@@ -2,17 +2,18 @@
 
 ## Current
 
-- Phase: 1 - Foundation (starting next)
-- Branch: main (phase-0-setup merged & tagged phase-0-done)
+- Phase: 2 - Operator setup (starting next)
+- Branch: main (phase-1-foundation merged & tagged phase-1-done)
 - Last updated: 2026-12-16
-- Next action: Write /docs/plans/phase-1.md on branch phase-1-foundation
+- Next action: Write /docs/plans/phase-2.md on branch phase-2-operator-setup
 
 ## Phase status
 
 | Phase | Name                     | Status (TODO / IN_PROGRESS / DONE / BLOCKED) | Tag          | Gate evidence (commands + results)                                                                                                                                                                                                                        |
 | ----- | ------------------------ | -------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0     | Setup and tooling        | DONE                                         | phase-0-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 2/2, api 7/7, web 1/1); `pnpm db:migrate`/`rollback`/`reset` PASS; `pnpm test:integration` PASS (api 2/2 on Postgres 19); `curl http://127.0.0.1:3000/health` 200 OK |
-| 1     | Foundation               | TODO                                         |              |                                                                                                                                                                                                                                                           |
+| 1     | Foundation               | DONE                                         | phase-1-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 3/3, api 16/16, web 1/1); `pnpm test:integration` PASS (5/5 on Postgres 19); curl walkthrough + DB hash check PASS                                                   |
+| 2     | Operator setup           | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 2     | Operator setup           | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 3     | Booking and payment      | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 4     | Cancellation and refunds | TODO                                         |              |                                                                                                                                                                                                                                                           |
@@ -45,3 +46,4 @@
 
 - 2026-12-16 — Completed CP0 kickoff with user, created docs/decisions.md and docs/PROGRESS.md, updated docs/architecture.md with CP0 overrides.
 - 2026-12-16 — Completed Phase 0 monorepo setup (Fastify API, Vite/React PWA shell, shared package, SQL migration runner, CI workflow, unit & integration tests against Postgres 19), verified `/health`, merged to `main` and tagged `phase-0-done`.
+- 2026-12-16 — Completed Phase 1 foundation (`0002_foundation_core`, OTP + staff auth with refresh rotation & reuse detection, RBAC matrix, super-admin operator creation, audit log, PII masking, Twilio + dev console SMS adapters, seed script), verified curl walkthrough & DB hashes, merged to `main` and tagged `phase-1-done`.

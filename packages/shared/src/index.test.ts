@@ -6,6 +6,7 @@ import {
   DEFAULT_MIN_FARE_PAISE,
   MAX_RECURRING_DATES,
   gatewayFeeBearerSchema,
+  indianPhoneSchema,
   userRoleSchema,
 } from './index.js';
 
@@ -22,5 +23,13 @@ describe('@bus-booking/shared constants and schemas', () => {
     expect(userRoleSchema.parse('operator_admin')).toBe('operator_admin');
     expect(gatewayFeeBearerSchema.parse('platform')).toBe('platform');
     expect(() => userRoleSchema.parse('unknown')).toThrow();
+  });
+
+  it('normalizes valid Indian phone numbers and rejects invalid ones', () => {
+    expect(indianPhoneSchema.parse('9876543210')).toBe('+919876543210');
+    expect(indianPhoneSchema.parse('09876543210')).toBe('+919876543210');
+    expect(indianPhoneSchema.parse('+91 98765-43210')).toBe('+919876543210');
+    expect(() => indianPhoneSchema.parse('12345')).toThrow();
+    expect(() => indianPhoneSchema.parse('+14155552671')).toThrow();
   });
 });

@@ -68,7 +68,8 @@ Conventions: UUID primary keys, `created_at`/`updated_at` `timestamptz`, money a
 - `location_samples` (id, trip_id, lat, lng, speed, heading, recorded_at) — sampled ~30 s, retention policy (e.g. 30 days)
 - `device_tokens` (id, user_id, token, platform, last_seen_at)
 - `notifications` (id, user_id, type, channel, payload, status, sent_at)
-- `otp_requests` (id, phone, code_hash, expires_at, attempts, status)
+- `otp_requests` (id, phone, code_hash, purpose, request_ip, expires_at, attempts, max_attempts, status, created_at)
+- `refresh_tokens` (id, user_id, family_id, token_hash UNIQUE, expires_at, revoked_at, replaced_by_id, created_at) — rotated on refresh with family revocation on reuse
 - `audit_log` (id, actor_user_id, action, entity, entity_id, meta, created_at) — admin and money-related actions
 
 Key indexes: `trips (operator_id, service_date, route_id)`, `trips (departs_at)`, `bookings (trip_id, status)`, `bookings (hold_expires_at) WHERE status IN ('held','pending_payment')`, `payments (razorpay_order_id)`, `ledger_entries (operator_id, created_at)`.
@@ -136,7 +137,7 @@ Channels: FCM/Web Push (default, free), email (optional), SMS only for OTP and c
 
 ## 5. API surface (REST, JSON)
 
-Auth: `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/login` (staff/driver), `POST /auth/refresh`
+Auth: `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/login` (staff/driver), `POST /auth/refresh` (cookie/body rotation + reuse detection), `POST /auth/logout`, `GET /auth/me`
 
 Public / customer:
 
@@ -156,7 +157,7 @@ Driver:
 
 Operator:
 
-- CRUD: `/operator/buses`, `/routes`, `/stops`, `/schedules`, `/drivers`, `/refund-policy`
+- `GET /operator/me`, CRUD: `/operator/buses`, `/routes`, `/stops`, `/schedules`, `/drivers`, `/refund-policy`
 - `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/:id/cancel`, `GET /operator/payouts`
 
 Super admin:

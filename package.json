@@ -12,7 +12,7 @@
     "build": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/db build && pnpm --filter @bus-booking/api build && pnpm --filter @bus-booking/web build",
     "lint": "eslint . && prettier --check .",
     "format": "prettier --write .",
-    "typecheck": "pnpm -r typecheck",
+    "typecheck": "pnpm --filter @bus-booking/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/shared test && pnpm --filter @bus-booking/api test && pnpm --filter @bus-booking/web test",
     "test:integration": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/db build && pnpm --filter @bus-booking/api test:integration",
     "db:migrate": "pnpm --filter @bus-booking/db migrate",

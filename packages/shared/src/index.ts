@@ -9,11 +9,67 @@ export const MAX_RECURRING_DATES = 31;
 export const userRoleSchema = z.enum(['super_admin', 'operator_admin', 'driver', 'customer']);
 export type UserRole = z.infer<typeof userRoleSchema>;
 
+export const userStatusSchema = z.enum(['active', 'disabled']);
+export type UserStatus = z.infer<typeof userStatusSchema>;
+
+export const operatorStatusSchema = z.enum(['active', 'suspended', 'inactive']);
+export type OperatorStatus = z.infer<typeof operatorStatusSchema>;
+
 export const gatewayFeeBearerSchema = z.enum(['operator', 'customer', 'platform']);
 export type GatewayFeeBearer = z.infer<typeof gatewayFeeBearerSchema>;
 
 export const payoutFrequencySchema = z.enum(['weekly', 'biweekly', 'monthly']);
 export type PayoutFrequency = z.infer<typeof payoutFrequencySchema>;
+
+export function normalizeIndianPhone(raw: string): string {
+  const cleaned = raw.trim().replace(/[\s-]/g, '');
+  if (/^\+91\d{10}$/.test(cleaned)) {
+    return cleaned;
+  }
+  if (/^91\d{10}$/.test(cleaned)) {
+    return `+${cleaned}`;
+  }
+  if (/^0\d{10}$/.test(cleaned)) {
+    return `+91${cleaned.slice(1)}`;
+  }
+  if (/^\d{10}$/.test(cleaned)) {
+    return `+91${cleaned}`;
+  }
+  throw new Error('Invalid Indian phone number');
+}
+
+export const indianPhoneSchema = z
+  .string()
+  .trim()
+  .refine(
+    (val) => {
+      try {
+        normalizeIndianPhone(val);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    { message: 'Must be a valid 10-digit Indian phone number (with or without +91)' },
+  )
+  .transform((val) => normalizeIndianPhone(val));
+
+export const paginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
+
+export const authUserSchema = z.object({
+  id: z.string().uuid(),
+  phone: z.string(),
+  name: z.string().nullable(),
+  email: z.string().email().nullable(),
+  role: userRoleSchema,
+  operatorId: z.string().uuid().nullable(),
+  status: userStatusSchema,
+});
+export type AuthUser = z.infer<typeof authUserSchema>;
 
 export const healthResponseSchema = z.object({
   status: z.enum(['ok', 'error']),
