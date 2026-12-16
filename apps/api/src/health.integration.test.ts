@@ -3,7 +3,7 @@ import { Pool } from 'pg';
 import { buildApp } from './app.js';
 import { loadDotEnvIfPresent, parseEnv } from './config/env.js';
 import { checkDbHealth, createDb } from './db/database.js';
-import { migrateUp, resetDatabase, rollbackLast } from '@bus-booking/db';
+import { listMigrations, migrateUp, resetDatabase, rollbackLast } from '@bus-booking/db';
 
 loadDotEnvIfPresent();
 
@@ -24,14 +24,18 @@ describe('PostgreSQL health & migrations integration', () => {
   });
 
   it('applies, rolls back, and resets migrations cleanly against real Postgres', async () => {
+    const migrations = await listMigrations();
+    const expectedVersions = migrations.map((m) => m.version);
+    const latestVersion = expectedVersions[expectedVersions.length - 1];
+
     const resetResult = await resetDatabase(pool);
-    expect(resetResult.applied).toContain('0001_init');
+    expect(resetResult.applied).toEqual(expectedVersions);
 
     const rolledBack = await rollbackLast(pool);
-    expect(rolledBack).toBe('0001_init');
+    expect(rolledBack).toBe(latestVersion);
 
     const reApplied = await migrateUp(pool);
-    expect(reApplied).toEqual(['0001_init']);
+    expect(reApplied).toEqual([latestVersion]);
   });
 
   it('GET /health returns 200 when Postgres is reachable and 503 when closed', async () => {

@@ -7,6 +7,7 @@ async function start(): Promise<void> {
   const { db, pool } = createDb(env.DATABASE_URL);
   const app = buildApp({
     env,
+    db,
     checkDb: () => checkDbHealth(pool),
   });
 

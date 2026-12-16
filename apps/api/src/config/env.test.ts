@@ -49,4 +49,13 @@ describe('parseEnv', () => {
       }),
     ).toThrow(/DATABASE_URL/);
   });
+
+  it('fails fast when SMS_PROVIDER=twilio without Twilio credentials', () => {
+    expect(() =>
+      parseEnv({
+        ...validBaseEnv,
+        SMS_PROVIDER: 'twilio',
+      }),
+    ).toThrow(/TWILIO_ACCOUNT_SID/);
+  });
 });
