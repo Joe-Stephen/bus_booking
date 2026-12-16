@@ -39,6 +39,7 @@ async function start(): Promise<void> {
     refundsService,
     notificationsService,
     trackingService,
+    payoutsService,
     socketTrackingHandlers,
   } = buildAppWithRuntime({
     env,
@@ -58,7 +59,7 @@ async function start(): Promise<void> {
   const tripJob = operatorService ? startTripGenerationJob(operatorService, app.log) : null;
   const bookingJobs = paymentsService
     ? startBookingJobs(
-        { paymentsService, refundsService, notificationsService, trackingService },
+        { paymentsService, refundsService, notificationsService, trackingService, payoutsService },
         app.log,
       )
     : null;

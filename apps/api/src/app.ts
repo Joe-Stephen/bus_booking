@@ -35,6 +35,8 @@ import { registerOperatorRoutes } from './modules/operator/routes.js';
 import { OperatorService } from './modules/operator/service.js';
 import { registerPaymentWebhookRoutes } from './modules/payments/routes.js';
 import { PaymentsService, type PaymentsTestHooks } from './modules/payments/service.js';
+import { registerPayoutRoutes } from './modules/payouts/routes.js';
+import { PayoutsService } from './modules/payouts/service.js';
 import { registerQrRoutes } from './modules/qr/routes.js';
 import { QrService } from './modules/qr/service.js';
 import { RefundsRepository } from './modules/refunds/repository.js';
@@ -78,6 +80,7 @@ export interface BuiltAppRuntime {
   refundsService?: RefundsService;
   notificationsService?: NotificationsService;
   trackingService?: TrackingService;
+  payoutsService?: PayoutsService;
   socketTrackingHandlers?: SocketTrackingHandlers;
   realtime: RealtimeBroadcaster;
 }
@@ -282,6 +285,13 @@ export function buildAppWithRuntime({
     nowFn,
   });
 
+  const payoutsService = new PayoutsService({
+    db,
+    audit: auditService,
+    logger: app.log,
+    nowFn,
+  });
+
   const socketTrackingHandlers: SocketTrackingHandlers = {
     async authenticateToken(token: string) {
       const claims = verifyAccessToken(token, env.JWT_SECRET);
@@ -358,6 +368,10 @@ export function buildAppWithRuntime({
     authenticate,
     requireRoles,
   });
+  registerPayoutRoutes(app, {
+    payoutsService,
+    requireRoles,
+  });
 
   return {
     app,
@@ -366,6 +380,7 @@ export function buildAppWithRuntime({
     refundsService,
     notificationsService,
     trackingService,
+    payoutsService,
     socketTrackingHandlers,
     realtime: resolvedRealtime,
   };
