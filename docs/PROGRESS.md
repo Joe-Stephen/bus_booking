@@ -2,10 +2,10 @@
 
 ## Current
 
-- Phase: 10 - Hardening and release readiness (STOPPED AT CP4)
-- Branch: main (phase-10-done tagged)
+- Phase: COMPLETE (Phases 0-10 & CP0-CP4 DONE)
+- Branch: main (phase-10-done)
 - Last updated: 2026-12-16
-- Next action: Await human sign-off at CP4 (release readiness review, pilot checklist, remaining UNVERIFIED environment checks & TODO(human) tax/legal items)
+- Next action: Ready for staging deployment and first-operator pilot execution via docs/runbooks/pilot-checklist.md
 
 ## Phase status
 
@@ -31,7 +31,7 @@
 | CP1 | APPROVED                    | Approved by user on 2026-12-16                                                                                                                                  |
 | CP2 | APPROVED                    | Live Razorpay test-mode order verified (14/14 integration PASS); live webhook tunnel deferred until hosting                                                     |
 | CP3 | APPROVED                    | Approved by user on 2026-12-16: settle payouts only after all trip procedures complete; keep proportional commission reversal matching net retained trip income |
-| CP4 | PENDING                     | Phase 10 final hardening & release readiness report                                                                                                             |
+| CP4 | APPROVED                    | Approved by user on 2026-12-16; remaining hardware/staging checks accepted for pilot rollout per docs/runbooks/pilot-checklist.md                               |
 
 ## UNVERIFIED items (need human or environment)
 
@@ -64,3 +64,4 @@
 - 2026-12-16 — Completed Phase 8 live tracking (`0009_tracking`, Driver PWA + WakeLock + offline buffer, authenticated `tracking:{id}` / `driver:{id}` Socket.io rooms, 5s/30s adaptive interval, 30s DB sampling + retention purge, OpenRouteService adapter + ETA caching/stale fallback, `MapView` MapLibre + OpenFreeMap wrapper, simulator & 50-bus/500-viewer load bench), merged to `main` and tagged `phase-8-done`.
 - 2026-12-16 — Completed Phase 9 operator payouts (`0010_payouts` with `payout_ledger_links`, `computePayoutSummary`, draft/approve/mark-paid/mark-failed & negative-net carry-forward, operator Payouts tab & CSV statement, `/admin` payout console + `/admin/reconciliation`, `autoCompleteElapsedTrips` + daily draft job), verified hand-calculated fixture & reconciliation (`27/27` integration PASS), merged to `main` (`phase-9-done`), stopped at CP3.
 - 2026-12-16 — Received CP3 confirmation (settle payouts only after all trip procedures complete; keep proportional commission reversal) and completed Phase 10 hardening & release readiness (`0011_hardening_indexes`, security headers/CORS/Origin CSRF/booking+cancel rate limits, 100% route-by-role matrix, `IntegrityService` + CLI script + corrupted fixture test, `/ready` + `/admin/metrics` + alert webhook hook, `pg_dump`/`pg_restore` drill PASS, production Dockerfiles + Nginx, `EXPLAIN ANALYZE` & search/booking latency bench, WCAG AA/Malayalam CSS + MapLibre dynamic split (`117.99 KB` main gzip), `/terms`/`/privacy`/`/refund-policy` `TODO(human)` pages, fresh-DB E2E smoke test, full runbooks), merged to `main` (`phase-10-done`), stopped at CP4.
+- 2026-12-16 — CP4 approved by user. All phases (0–10) complete; ready for staging deployment and first-operator pilot checklist.
