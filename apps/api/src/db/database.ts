@@ -1,7 +1,12 @@
 import type {
+  BookingGroupKind,
+  BookingGroupStatus,
+  BookingStatus,
   BusStatus,
   GatewayFeeBearer,
+  LedgerEntryType,
   OperatorStatus,
+  PaymentStatus,
   PayoutFrequency,
   RefundRule,
   RouteStatus,
@@ -190,6 +195,78 @@ export interface TripsTable {
   updated_at: ColumnType<Date, string | undefined, string | Date>;
 }
 
+export interface BookingGroupsTable {
+  id: Generated<string>;
+  user_id: string;
+  kind: BookingGroupKind;
+  total_paise: string;
+  status: BookingGroupStatus;
+  idempotency_key: string | null;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface BookingsTable {
+  id: Generated<string>;
+  group_id: string;
+  operator_id: string;
+  trip_id: string;
+  boarding_stop_id: string;
+  alighting_stop_id: string;
+  passenger_name: string;
+  passenger_phone: string;
+  seats_count: number;
+  amount_paise: string;
+  status: BookingStatus;
+  hold_expires_at: Date;
+  refund_policy_snapshot: RefundRule[];
+  ticket_code: string;
+  ticket_token: string;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface PaymentsTable {
+  id: Generated<string>;
+  group_id: string;
+  provider: Generated<string>;
+  razorpay_order_id: string;
+  razorpay_payment_id: string | null;
+  amount_paise: string;
+  gateway_fee_paise: string | null;
+  gateway_tax_paise: string | null;
+  status: PaymentStatus;
+  method: string | null;
+  raw: Generated<Record<string, unknown>>;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface WebhookEventsTable {
+  id: Generated<string>;
+  provider: string;
+  event_id: string;
+  event_type: string;
+  payload: Record<string, unknown>;
+  received_at: ColumnType<Date, string | undefined, never>;
+  processed_at: Date | null;
+  status: 'received' | 'processed' | 'ignored' | 'failed';
+  error_message: string | null;
+}
+
+export interface LedgerEntriesTable {
+  id: Generated<string>;
+  operator_id: string;
+  booking_id: string | null;
+  payment_id: string | null;
+  refund_id: string | null;
+  payout_id: string | null;
+  entry_type: LedgerEntryType;
+  amount_paise: string;
+  meta: Generated<Record<string, unknown>>;
+  created_at: ColumnType<Date, string | undefined, never>;
+}
+
 export interface Database {
   schema_migrations: {
     version: string;
@@ -210,6 +287,11 @@ export interface Database {
   driver_assignments: DriverAssignmentsTable;
   schedules: SchedulesTable;
   trips: TripsTable;
+  booking_groups: BookingGroupsTable;
+  bookings: BookingsTable;
+  payments: PaymentsTable;
+  webhook_events: WebhookEventsTable;
+  ledger_entries: LedgerEntriesTable;
 }
 
 export interface DbConnection {

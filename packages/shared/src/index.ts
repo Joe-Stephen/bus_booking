@@ -34,6 +34,52 @@ export type ScheduleStatus = z.infer<typeof scheduleStatusSchema>;
 export const tripStatusSchema = z.enum(['scheduled', 'in_progress', 'completed', 'cancelled']);
 export type TripStatus = z.infer<typeof tripStatusSchema>;
 
+export const bookingGroupKindSchema = z.enum(['single', 'recurring']);
+export type BookingGroupKind = z.infer<typeof bookingGroupKindSchema>;
+
+export const bookingGroupStatusSchema = z.enum([
+  'held',
+  'pending_payment',
+  'confirmed',
+  'expired',
+  'failed',
+  'cancelled',
+]);
+export type BookingGroupStatus = z.infer<typeof bookingGroupStatusSchema>;
+
+export const bookingStatusSchema = z.enum([
+  'held',
+  'pending_payment',
+  'confirmed',
+  'completed',
+  'cancelled',
+  'no_show',
+  'expired',
+  'failed',
+]);
+export type BookingStatus = z.infer<typeof bookingStatusSchema>;
+
+export const paymentStatusSchema = z.enum([
+  'created',
+  'captured',
+  'failed',
+  'refunded_partial',
+  'refunded_full',
+]);
+export type PaymentStatus = z.infer<typeof paymentStatusSchema>;
+
+export const ledgerEntryTypeSchema = z.enum([
+  'booking_revenue',
+  'gateway_fee',
+  'platform_commission',
+  'refund',
+  'refund_fee_adjustment',
+  'payout',
+]);
+export type LedgerEntryType = z.infer<typeof ledgerEntryTypeSchema>;
+
+export const DEFAULT_REFUND_POLICY_RULES = [{ minHoursBefore: 0, refundPercent: 0 }] as const;
+
 export const refundRuleSchema = z.object({
   minHoursBefore: z
     .number()
