@@ -20,4 +20,14 @@ describe('Web PWA shell', () => {
     expect(html).toContain('My Tickets');
     expect(html).toContain('Send OTP');
   });
+
+  it('renders instant QR booking view when visiting /q/:qrToken', () => {
+    const html = renderToString(<App initialPath="/q/qr_test_token_123" />);
+    expect(html).toContain('Loading bus departures');
+  });
+
+  it('renders standalone ticket view when visiting /t/:ticketToken', () => {
+    const html = renderToString(<App initialPath="/t/ticket_test_token_123" />);
+    expect(html).toContain('Loading ticket');
+  });
 });

@@ -33,6 +33,8 @@ const envSchema = z
     OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().min(10).max(300).default(60),
     OTP_MAX_PER_HOUR: z.coerce.number().int().min(1).max(20).default(5),
     HOLD_MINUTES: z.coerce.number().int().min(1).max(60).default(DEFAULT_HOLD_MINUTES),
+    MAX_ACTIVE_HOLDS_PER_USER: z.coerce.number().int().min(1).max(100).default(3),
+    MAX_ACTIVE_HOLDS_PER_IP: z.coerce.number().int().min(1).max(500).default(5),
     PLATFORM_DEFAULT_COMMISSION_BPS: z.coerce
       .number()
       .int()

@@ -65,7 +65,7 @@ describe('Phase 1 Auth, RBAC, Audit & Multi-Tenancy Integration', () => {
     await pool.query(
       'TRUNCATE TABLE audit_log, device_tokens, refresh_tokens, otp_requests, users, operators RESTART IDENTITY CASCADE',
     );
-    nowMs = Date.UTC(2026, 11, 16, 10, 0, 0);
+    nowMs = Date.now();
     sms = new CapturingSmsProvider();
     const rateLimiter = new InMemoryRateLimiter(() => nowMs);
     app = buildApp({

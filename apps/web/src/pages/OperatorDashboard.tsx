@@ -1,6 +1,7 @@
 import { formatPaiseToInr, type AuthUser, type RefundRule } from '@bus-booking/shared';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest, setAccessToken } from '../api';
+import { renderQrSvg } from '../lib/qr-svg';
 
 interface OperatorProfile {
   id: string;
@@ -80,7 +81,36 @@ interface OperatorTripItem {
   status: string;
 }
 
-type TabKey = 'routes' | 'buses' | 'drivers' | 'schedules' | 'refunds' | 'trips';
+interface QrTokenItem {
+  id: string;
+  targetType: 'bus' | 'route';
+  busId: string | null;
+  busLabel: string | null;
+  routeId: string | null;
+  routeName: string | null;
+  qrToken: string | null;
+  qrPath: string | null;
+  createdAt: string;
+}
+
+interface VerifiedTicket {
+  bookingId: string;
+  ticketCode: string;
+  status: string;
+  validForBoarding: boolean;
+  passengerName: string;
+  passengerPhoneMasked: string;
+  seatsCount: number;
+  amountPaise: number;
+  serviceDate: string;
+  departsAt: string;
+  routeName: string;
+  busRegNo: string;
+  boardingStopName: string;
+  alightingStopName: string;
+}
+
+type TabKey = 'routes' | 'buses' | 'drivers' | 'schedules' | 'refunds' | 'trips' | 'qr';
 
 export function OperatorDashboard() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -141,19 +171,35 @@ export function OperatorDashboard() {
   // Trip cancel confirmation
   const [cancelTripTarget, setCancelTripTarget] = useState<OperatorTripItem | null>(null);
 
+  // QR stickers & conductor ticket verification
+  const [qrTokens, setQrTokens] = useState<QrTokenItem[]>([]);
+  const [verifyCode, setVerifyCode] = useState('');
+  const [verifiedTicket, setVerifiedTicket] = useState<VerifiedTicket | null>(null);
+
   const loadAll = useCallback(async () => {
-    const [opRes, stopsRes, routesRes, busesRes, driversRes, assignRes, polRes, schedRes, tripRes] =
-      await Promise.all([
-        apiRequest<{ operator: OperatorProfile }>('/operator/me'),
-        apiRequest<{ items: StopItem[] }>('/operator/stops'),
-        apiRequest<{ items: RouteItem[] }>('/operator/routes'),
-        apiRequest<{ items: BusItem[] }>('/operator/buses'),
-        apiRequest<{ items: DriverItem[] }>('/operator/drivers'),
-        apiRequest<{ items: DriverAssignmentItem[] }>('/operator/driver-assignments'),
-        apiRequest<{ items: RefundPolicyItem[] }>('/operator/refund-policy'),
-        apiRequest<{ items: ScheduleItem[] }>('/operator/schedules'),
-        apiRequest<{ items: OperatorTripItem[] }>('/operator/trips?limit=50'),
-      ]);
+    const [
+      opRes,
+      stopsRes,
+      routesRes,
+      busesRes,
+      driversRes,
+      assignRes,
+      polRes,
+      schedRes,
+      tripRes,
+      qrRes,
+    ] = await Promise.all([
+      apiRequest<{ operator: OperatorProfile }>('/operator/me'),
+      apiRequest<{ items: StopItem[] }>('/operator/stops'),
+      apiRequest<{ items: RouteItem[] }>('/operator/routes'),
+      apiRequest<{ items: BusItem[] }>('/operator/buses'),
+      apiRequest<{ items: DriverItem[] }>('/operator/drivers'),
+      apiRequest<{ items: DriverAssignmentItem[] }>('/operator/driver-assignments'),
+      apiRequest<{ items: RefundPolicyItem[] }>('/operator/refund-policy'),
+      apiRequest<{ items: ScheduleItem[] }>('/operator/schedules'),
+      apiRequest<{ items: OperatorTripItem[] }>('/operator/trips?limit=50'),
+      apiRequest<{ items: QrTokenItem[] }>('/operator/qr-tokens'),
+    ]);
     setOperator(opRes.operator);
     setStops(stopsRes.items);
     setRoutes(routesRes.items);
@@ -163,6 +209,7 @@ export function OperatorDashboard() {
     setPolicies(polRes.items);
     setSchedules(schedRes.items);
     setTrips(tripRes.items);
+    setQrTokens(qrRes.items);
   }, []);
 
   useEffect(() => {
@@ -388,6 +435,36 @@ export function OperatorDashboard() {
     }
   }
 
+  async function handleRotateQr(targetType: 'bus' | 'route', id: string) {
+    setError(null);
+    setNotice(null);
+    try {
+      const endpoint =
+        targetType === 'bus'
+          ? `/operator/buses/${id}/qr/rotate`
+          : `/operator/routes/${id}/qr/rotate`;
+      await apiRequest(endpoint, { method: 'POST', body: JSON.stringify({}) });
+      setNotice(`Rotated QR code for ${targetType}. Old QR stickers are now invalid.`);
+      await loadAll();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to rotate QR code');
+    }
+  }
+
+  async function handleVerifyTicket(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setVerifiedTicket(null);
+    try {
+      const res = await apiRequest<{ ticket: VerifiedTicket }>(
+        `/operator/tickets/verify?code=${encodeURIComponent(verifyCode.trim())}`,
+      );
+      setVerifiedTicket(res.ticket);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ticket not found');
+    }
+  }
+
   if (!user) {
     return (
       <section className="card">
@@ -464,6 +541,7 @@ export function OperatorDashboard() {
             ['schedules', 'Schedules'],
             ['refunds', 'Refund Policy'],
             ['trips', 'Upcoming Trips'],
+            ['qr', 'QR & Verify'],
           ] as Array<[TabKey, string]>
         ).map(([key, label]) => (
           <button
@@ -1014,6 +1092,196 @@ export function OperatorDashboard() {
             </table>
           </div>
         </div>
+      )}
+
+      {activeTab === 'qr' && (
+        <>
+          <div className="card">
+            <h3>Conductor Ticket Verification</h3>
+            <form onSubmit={(e) => void handleVerifyTicket(e)}>
+              <div className="form-grid">
+                <label>
+                  Ticket Code (e.g. TKT-ABCD-1234 or full QR code)
+                  <input
+                    value={verifyCode}
+                    onChange={(e) => setVerifyCode(e.target.value)}
+                    placeholder="Enter ticket code..."
+                    required
+                  />
+                </label>
+              </div>
+              <button className="btn" type="submit">
+                Verify Boarding Pass
+              </button>
+            </form>
+            {verifiedTicket && (
+              <div
+                className={`alert ${verifiedTicket.validForBoarding ? 'alert-success' : 'alert-error'}`}
+                style={{ marginTop: '0.75rem' }}
+              >
+                <div>
+                  <strong>
+                    {verifiedTicket.validForBoarding
+                      ? 'VALID FOR BOARDING'
+                      : `NOT VALID (${verifiedTicket.status.toUpperCase()})`}
+                  </strong>{' '}
+                  — {verifiedTicket.ticketCode}
+                </div>
+                <div>
+                  Passenger: {verifiedTicket.passengerName} ({verifiedTicket.passengerPhoneMasked})
+                  | Seats: {verifiedTicket.seatsCount} | Paid:{' '}
+                  {formatPaiseToInr(verifiedTicket.amountPaise)}
+                </div>
+                <div>
+                  {verifiedTicket.routeName} | Bus {verifiedTicket.busRegNo} | Date{' '}
+                  {verifiedTicket.serviceDate}
+                </div>
+                <div>
+                  {verifiedTicket.boardingStopName} → {verifiedTicket.alightingStopName}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="card">
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: '0.5rem',
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h3 style={{ margin: 0 }}>Bus & Route QR Stickers</h3>
+                <div className="muted">
+                  Print and paste QR stickers inside buses or at stops. Rotating invalidates the old
+                  sticker immediately.
+                </div>
+              </div>
+              {typeof window !== 'undefined' && (
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => window.print()}
+                >
+                  Print QR Posters
+                </button>
+              )}
+            </div>
+
+            <div style={{ marginTop: '0.75rem', display: 'grid', gap: '0.75rem' }}>
+              {buses.map((bus) => {
+                const tokenItem = qrTokens.find(
+                  (q) => q.targetType === 'bus' && q.busId === bus.id && q.qrPath,
+                );
+                const fullUrl =
+                  tokenItem?.qrPath && typeof window !== 'undefined'
+                    ? `${window.location.origin}${tokenItem.qrPath}`
+                    : (tokenItem?.qrPath ?? '');
+                return (
+                  <div
+                    key={bus.id}
+                    className="card"
+                    style={{
+                      display: 'flex',
+                      gap: '1rem',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    {fullUrl ? (
+                      <div
+                        dangerouslySetInnerHTML={{ __html: renderQrSvg(fullUrl, 160) }}
+                        aria-label={`QR sticker for ${bus.regNo}`}
+                      />
+                    ) : (
+                      <div className="muted">No active QR yet — click Rotate / Issue QR.</div>
+                    )}
+                    <div style={{ flex: 1, minWidth: '200px' }}>
+                      <div>
+                        <strong>
+                          Bus {bus.regNo} ({bus.name})
+                        </strong>
+                      </div>
+                      {tokenItem?.qrPath && (
+                        <div className="muted" style={{ wordBreak: 'break-all' }}>
+                          Scan URL:{' '}
+                          <a href={tokenItem.qrPath} target="_blank" rel="noreferrer">
+                            {fullUrl}
+                          </a>
+                        </div>
+                      )}
+                      <div style={{ marginTop: '0.5rem' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => void handleRotateQr('bus', bus.id)}
+                        >
+                          {tokenItem ? 'Rotate Bus QR' : 'Issue Bus QR'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {routes.map((route) => {
+                const tokenItem = qrTokens.find(
+                  (q) => q.targetType === 'route' && q.routeId === route.id && q.qrPath,
+                );
+                const fullUrl =
+                  tokenItem?.qrPath && typeof window !== 'undefined'
+                    ? `${window.location.origin}${tokenItem.qrPath}`
+                    : (tokenItem?.qrPath ?? '');
+                return (
+                  <div
+                    key={route.id}
+                    className="card"
+                    style={{
+                      display: 'flex',
+                      gap: '1rem',
+                      alignItems: 'center',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    {fullUrl ? (
+                      <div
+                        dangerouslySetInnerHTML={{ __html: renderQrSvg(fullUrl, 160) }}
+                        aria-label={`QR sticker for route ${route.name}`}
+                      />
+                    ) : (
+                      <div className="muted">No route QR yet (optional).</div>
+                    )}
+                    <div style={{ flex: 1, minWidth: '200px' }}>
+                      <div>
+                        <strong>Route: {route.name}</strong>
+                      </div>
+                      {tokenItem?.qrPath && (
+                        <div className="muted" style={{ wordBreak: 'break-all' }}>
+                          Scan URL:{' '}
+                          <a href={tokenItem.qrPath} target="_blank" rel="noreferrer">
+                            {fullUrl}
+                          </a>
+                        </div>
+                      )}
+                      <div style={{ marginTop: '0.5rem' }}>
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-small"
+                          onClick={() => void handleRotateQr('route', route.id)}
+                        >
+                          {tokenItem ? 'Rotate Route QR' : 'Issue Route QR'}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </>
       )}
     </section>
   );

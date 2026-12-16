@@ -3,6 +3,8 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from './api';
 import { MyBookingsPage } from './pages/MyBookingsPage';
 import { OperatorDashboard } from './pages/OperatorDashboard';
+import { QrBookingPage } from './pages/QrBookingPage';
+import { TicketPage } from './pages/TicketPage';
 import { TripBookingPage } from './pages/TripBookingPage';
 
 interface PublicTripSummary {
@@ -60,6 +62,8 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
 
   const tripMatch = /^\/trips\/([^/]+)$/.exec(path);
   const bookingMatch = /^\/bookings\/([^/]+)$/.exec(path);
+  const qrMatch = /^\/q\/([^/]+)$/.exec(path);
+  const ticketMatch = /^\/t\/([^/]+)$/.exec(path);
 
   return (
     <main className="app-shell">
@@ -101,6 +105,10 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
         <TripBookingPage tripId={tripMatch[1]} onNavigate={navigate} />
       ) : bookingMatch?.[1] ? (
         <TripBookingPage initialBookingId={bookingMatch[1]} onNavigate={navigate} />
+      ) : qrMatch?.[1] ? (
+        <QrBookingPage qrToken={decodeURIComponent(qrMatch[1])} onNavigate={navigate} />
+      ) : ticketMatch?.[1] ? (
+        <TicketPage ticketToken={decodeURIComponent(ticketMatch[1])} />
       ) : (
         <section>
           <div className="card">

@@ -78,6 +78,7 @@ describe('Phase 3 Seat Reservation Concurrency (50 parallel requests on last 3 s
       ...process.env,
       NODE_ENV: 'test',
       LOG_LEVEL: 'silent',
+      MAX_ACTIVE_HOLDS_PER_IP: '100',
     });
     const conn = createDb(env.DATABASE_URL);
     db = conn.db;

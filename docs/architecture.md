@@ -169,7 +169,7 @@ Driver:
 Operator:
 
 - `GET /operator/me`, CRUD: `/operator/buses`, `/operator/routes` (integrated stops + `route_stop_fares`), `/operator/stops`, `/operator/schedules`, `/operator/drivers`, `/operator/driver-assignments`, `/operator/refund-policy`
-- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/generate`, `POST /operator/trips/:id/cancel`, `GET /operator/payouts`
+- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/generate`, `POST /operator/trips/:id/cancel`, `GET /operator/qr-tokens`, `POST /operator/buses/:id/qr/rotate`, `POST /operator/routes/:id/qr/rotate`, `GET /operator/tickets/verify`, `GET /operator/payouts`
 
 Super admin:
 
@@ -235,7 +235,7 @@ Use a simple Postgres-backed queue (for example pg-boss) before introducing Redi
 
 ## 10. Configuration (environment variables)
 
-`DATABASE_URL`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
+`DATABASE_URL`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `MAX_ACTIVE_HOLDS_PER_USER` (default 3), `MAX_ACTIVE_HOLDS_PER_IP` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
 Never commit real values. Keep `.env.example` current.
 
 ## 11. Non-functional targets

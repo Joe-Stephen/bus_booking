@@ -223,6 +223,8 @@ export interface BookingsTable {
   refund_policy_snapshot: RefundRule[];
   ticket_code: string;
   ticket_token: string;
+  ticket_token_hash: string;
+  created_ip: string | null;
   created_at: ColumnType<Date, string | undefined, never>;
   updated_at: ColumnType<Date, string | undefined, string | Date>;
 }
@@ -284,6 +286,18 @@ export interface RefundsTable {
   updated_at: ColumnType<Date, string | undefined, string | Date>;
 }
 
+export interface QrTokensTable {
+  id: Generated<string>;
+  operator_id: string;
+  target_type: 'bus' | 'route';
+  bus_id: string | null;
+  route_id: string | null;
+  token_hash: string;
+  token_value: string | null;
+  revoked_at: Date | null;
+  created_at: ColumnType<Date, string | undefined, never>;
+}
+
 export interface Database {
   schema_migrations: {
     version: string;
@@ -310,6 +324,7 @@ export interface Database {
   webhook_events: WebhookEventsTable;
   ledger_entries: LedgerEntriesTable;
   refunds: RefundsTable;
+  qr_tokens: QrTokensTable;
 }
 
 export interface DbConnection {

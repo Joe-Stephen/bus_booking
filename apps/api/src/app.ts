@@ -25,6 +25,8 @@ import { registerOperatorRoutes } from './modules/operator/routes.js';
 import { OperatorService } from './modules/operator/service.js';
 import { registerPaymentWebhookRoutes } from './modules/payments/routes.js';
 import { PaymentsService, type PaymentsTestHooks } from './modules/payments/service.js';
+import { registerQrRoutes } from './modules/qr/routes.js';
+import { QrService } from './modules/qr/service.js';
 import { RefundsRepository } from './modules/refunds/repository.js';
 import { registerRefundRoutes } from './modules/refunds/routes.js';
 import { RefundsService, type NotificationHook } from './modules/refunds/service.js';
@@ -158,6 +160,7 @@ export function buildAppWithRuntime({
     db,
     repo: operatorRepo,
     audit: auditService,
+    qrSecret: env.JWT_SECRET,
     nowFn,
   });
   const tripsRepo = new TripsRepository(db);
@@ -192,6 +195,15 @@ export function buildAppWithRuntime({
     logger: app.log,
     nowFn,
   });
+  const qrService = new QrService({
+    db,
+    tripsRepo,
+    audit: auditService,
+    rateLimiter: resolvedRateLimiter,
+    env,
+    logger: app.log,
+    nowFn,
+  });
 
   registerAuthRoutes(app, authService, {
     authenticate,
@@ -219,6 +231,10 @@ export function buildAppWithRuntime({
   registerRefundRoutes(app, {
     refundsService,
     authenticate,
+    requireRoles,
+  });
+  registerQrRoutes(app, {
+    qrService,
     requireRoles,
   });
   registerPaymentWebhookRoutes(app, {

@@ -157,6 +157,37 @@ export class BookingsRepository {
     return updated ? updated.seats_available : null;
   }
 
+  async countActiveHoldsForUser(
+    trx: Transaction<Database>,
+    userId: string,
+    now: Date,
+  ): Promise<number> {
+    const row = await trx
+      .selectFrom('bookings')
+      .innerJoin('booking_groups', 'booking_groups.id', 'bookings.group_id')
+      .select((eb) => eb.fn.countAll<string>().as('cnt'))
+      .where('booking_groups.user_id', '=', userId)
+      .where('bookings.status', 'in', ['held', 'pending_payment'])
+      .where('bookings.hold_expires_at', '>', now)
+      .executeTakeFirstOrThrow();
+    return Number(row.cnt);
+  }
+
+  async countActiveHoldsForIp(
+    trx: Transaction<Database>,
+    clientIp: string,
+    now: Date,
+  ): Promise<number> {
+    const row = await trx
+      .selectFrom('bookings')
+      .select((eb) => eb.fn.countAll<string>().as('cnt'))
+      .where('created_ip', '=', clientIp)
+      .where('status', 'in', ['held', 'pending_payment'])
+      .where('hold_expires_at', '>', now)
+      .executeTakeFirstOrThrow();
+    return Number(row.cnt);
+  }
+
   async insertHeldGroupAndBooking(
     trx: Transaction<Database>,
     input: {
@@ -173,6 +204,8 @@ export class BookingsRepository {
       refundPolicySnapshot: RefundRule[];
       ticketCode: string;
       ticketToken: string;
+      ticketTokenHash: string;
+      createdIp: string;
       idempotencyKey: string | null;
     },
   ) {
@@ -206,6 +239,8 @@ export class BookingsRepository {
           sql`${JSON.stringify(input.refundPolicySnapshot)}::jsonb` as unknown as RefundRule[],
         ticket_code: input.ticketCode,
         ticket_token: input.ticketToken,
+        ticket_token_hash: input.ticketTokenHash,
+        created_ip: input.createdIp,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
