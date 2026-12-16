@@ -5,8 +5,10 @@ import {
   DEFAULT_HOLD_MINUTES,
   DEFAULT_MIN_FARE_PAISE,
   MAX_RECURRING_DATES,
+  formatPaiseToInr,
   gatewayFeeBearerSchema,
   indianPhoneSchema,
+  refundRulesSchema,
   userRoleSchema,
 } from './index.js';
 
@@ -31,5 +33,38 @@ describe('@bus-booking/shared constants and schemas', () => {
     expect(indianPhoneSchema.parse('+91 98765-43210')).toBe('+919876543210');
     expect(() => indianPhoneSchema.parse('12345')).toThrow();
     expect(() => indianPhoneSchema.parse('+14155552671')).toThrow();
+  });
+
+  it('validates refund policy tiers and formats paise to INR', () => {
+    expect(
+      refundRulesSchema.parse([
+        { minHoursBefore: 24, refundPercent: 90 },
+        { minHoursBefore: 6, refundPercent: 50 },
+        { minHoursBefore: 0, refundPercent: 0 },
+      ]),
+    ).toHaveLength(3);
+
+    // Missing 0-hour tier
+    expect(() => refundRulesSchema.parse([{ minHoursBefore: 6, refundPercent: 50 }])).toThrow();
+
+    // Unsorted thresholds
+    expect(() =>
+      refundRulesSchema.parse([
+        { minHoursBefore: 6, refundPercent: 50 },
+        { minHoursBefore: 24, refundPercent: 90 },
+        { minHoursBefore: 0, refundPercent: 0 },
+      ]),
+    ).toThrow();
+
+    // Increasing refund percent near departure
+    expect(() =>
+      refundRulesSchema.parse([
+        { minHoursBefore: 24, refundPercent: 50 },
+        { minHoursBefore: 0, refundPercent: 90 },
+      ]),
+    ).toThrow();
+
+    expect(formatPaiseToInr(10000)).toBe('₹100');
+    expect(formatPaiseToInr(12550)).toBe('₹125.50');
   });
 });

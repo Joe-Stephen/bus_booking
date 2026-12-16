@@ -1,12 +1,20 @@
 import type {
+  BusStatus,
   GatewayFeeBearer,
   OperatorStatus,
   PayoutFrequency,
+  RefundRule,
+  RouteStatus,
+  ScheduleStatus,
+  TripStatus,
   UserRole,
   UserStatus,
 } from '@bus-booking/shared';
 import { type ColumnType, type Generated, Kysely, PostgresDialect } from 'kysely';
-import { Pool } from 'pg';
+import pg, { Pool } from 'pg';
+
+// Return PostgreSQL DATE (OID 1082) as exact YYYY-MM-DD strings without local-timezone conversion
+pg.types.setTypeParser(1082, (val: string) => val);
 
 export interface OperatorsTable {
   id: Generated<string>;
@@ -19,6 +27,7 @@ export interface OperatorsTable {
   payout_account_ref: string | null;
   gateway_fee_bearer: Generated<GatewayFeeBearer>;
   min_fare_paise: Generated<string>; // BIGINT returns string in node-pg
+  refund_policy_id: string | null;
   created_at: ColumnType<Date, string | undefined, never>;
   updated_at: ColumnType<Date, string | undefined, string | Date>;
 }
@@ -79,6 +88,108 @@ export interface AuditLogTable {
   created_at: ColumnType<Date, string | undefined, never>;
 }
 
+export interface RefundPoliciesTable {
+  id: Generated<string>;
+  operator_id: string;
+  name: string;
+  rules: RefundRule[];
+  is_default: Generated<boolean>;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface StopsTable {
+  id: Generated<string>;
+  operator_id: string | null;
+  name: string;
+  lat: number;
+  lng: number;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface RoutesTable {
+  id: Generated<string>;
+  operator_id: string;
+  name: string;
+  min_fare_paise: string | null;
+  status: Generated<RouteStatus>;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface RouteStopsTable {
+  route_id: string;
+  stop_id: string;
+  seq: number;
+  offset_minutes_from_start: number;
+}
+
+export interface RouteStopFaresTable {
+  id: Generated<string>;
+  operator_id: string;
+  route_id: string;
+  from_stop_id: string;
+  to_stop_id: string;
+  fare_paise: string;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface BusesTable {
+  id: Generated<string>;
+  operator_id: string;
+  reg_no: string;
+  name: string;
+  seats_total: number;
+  qr_token: string;
+  status: Generated<BusStatus>;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface DriverAssignmentsTable {
+  id: Generated<string>;
+  operator_id: string;
+  driver_user_id: string;
+  bus_id: string;
+  active_from: Date;
+  active_to: Date | null;
+  created_at: ColumnType<Date, string | undefined, never>;
+}
+
+export interface SchedulesTable {
+  id: Generated<string>;
+  operator_id: string;
+  route_id: string;
+  bus_id: string;
+  departure_time: string;
+  days_of_week: number[];
+  fare_paise: string;
+  active_from: ColumnType<string, string, string>;
+  active_to: ColumnType<string | null, string | null, string | null>;
+  status: Generated<ScheduleStatus>;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
+export interface TripsTable {
+  id: Generated<string>;
+  operator_id: string;
+  schedule_id: string;
+  route_id: string;
+  bus_id: string;
+  driver_user_id: string | null;
+  service_date: ColumnType<string, string, string>;
+  departs_at: Date;
+  seats_total: number;
+  seats_available: number;
+  fare_paise: string;
+  status: Generated<TripStatus>;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
 export interface Database {
   schema_migrations: {
     version: string;
@@ -90,6 +201,15 @@ export interface Database {
   refresh_tokens: RefreshTokensTable;
   device_tokens: DeviceTokensTable;
   audit_log: AuditLogTable;
+  refund_policies: RefundPoliciesTable;
+  stops: StopsTable;
+  routes: RoutesTable;
+  route_stops: RouteStopsTable;
+  route_stop_fares: RouteStopFaresTable;
+  buses: BusesTable;
+  driver_assignments: DriverAssignmentsTable;
+  schedules: SchedulesTable;
+  trips: TripsTable;
 }
 
 export interface DbConnection {

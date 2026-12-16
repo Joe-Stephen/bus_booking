@@ -1,17 +1,144 @@
-import { APP_TIMEZONE } from '@bus-booking/shared';
+import { APP_TIMEZONE, formatPaiseToInr } from '@bus-booking/shared';
+import { useEffect, useState, type FormEvent } from 'react';
+import { apiRequest } from './api';
+import { OperatorDashboard } from './pages/OperatorDashboard';
 
-export function App() {
+interface PublicTripSummary {
+  id: string;
+  operatorName: string;
+  routeName: string;
+  busName: string;
+  serviceDate: string;
+  boardingDepartsAt: string;
+  boardingStop: { name: string } | null;
+  alightingStop: { name: string } | null;
+  seatsAvailable: number;
+  seatsTotal: number;
+  farePaise: number;
+}
+
+export function App({ initialPath }: { initialPath?: string } = {}) {
+  const [path, setPath] = useState(
+    () => initialPath ?? (typeof window !== 'undefined' ? window.location.pathname : '/'),
+  );
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [date, setDate] = useState('');
+  const [trips, setTrips] = useState<PublicTripSummary[]>([]);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPop = () => setPath(window.location.pathname);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  function navigate(next: string) {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', next);
+    }
+    setPath(next);
+  }
+
+  async function searchTrips(e?: FormEvent) {
+    if (e) e.preventDefault();
+    setSearchError(null);
+    const params = new URLSearchParams();
+    if (from.trim()) params.set('from', from.trim());
+    if (to.trim()) params.set('to', to.trim());
+    if (date) params.set('date', date);
+    try {
+      const res = await apiRequest<{ items: PublicTripSummary[] }>(`/trips?${params.toString()}`);
+      setTrips(res.items);
+    } catch (err) {
+      setSearchError(err instanceof Error ? err.message : 'Failed to load trips');
+    }
+  }
+
   return (
-    <main
-      style={{
-        fontFamily: 'system-ui, -apple-system, sans-serif',
-        maxWidth: '480px',
-        margin: '2rem auto',
-        padding: '0 1rem',
-      }}
-    >
-      <h1>Bus Booking Platform</h1>
-      <p>Mobile-first PWA shell ready (Timezone: {APP_TIMEZONE}).</p>
+    <main className="app-shell">
+      <header className="top-nav">
+        <div>
+          <h1 style={{ margin: 0, fontSize: '1.3rem' }}>Bus Booking Platform</h1>
+          <div className="muted">Timezone: {APP_TIMEZONE}</div>
+        </div>
+        <nav className="nav-links">
+          <button
+            type="button"
+            className={`btn btn-small ${path === '/' ? '' : 'btn-secondary'}`}
+            onClick={() => navigate('/')}
+          >
+            Search Trips
+          </button>
+          <button
+            type="button"
+            className={`btn btn-small ${path.startsWith('/operator') ? '' : 'btn-secondary'}`}
+            onClick={() => navigate('/operator')}
+          >
+            Operator Portal
+          </button>
+        </nav>
+      </header>
+
+      {path.startsWith('/operator') ? (
+        <OperatorDashboard />
+      ) : (
+        <section>
+          <div className="card">
+            <h2>Find a Bus</h2>
+            <form onSubmit={(e) => void searchTrips(e)}>
+              <div className="form-grid">
+                <label>
+                  From Stop
+                  <input
+                    value={from}
+                    onChange={(e) => setFrom(e.target.value)}
+                    placeholder="e.g. Thrissur"
+                  />
+                </label>
+                <label>
+                  To Stop
+                  <input
+                    value={to}
+                    onChange={(e) => setTo(e.target.value)}
+                    placeholder="e.g. Ernakulam"
+                  />
+                </label>
+                <label>
+                  Date
+                  <input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                </label>
+              </div>
+              <button className="btn" type="submit">
+                Search Trips
+              </button>
+            </form>
+          </div>
+
+          {searchError && <div className="alert alert-error">{searchError}</div>}
+
+          {trips.map((t) => (
+            <div key={t.id} className="card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+                <div>
+                  <strong>{t.operatorName}</strong> — {t.routeName}
+                  <div className="muted">
+                    {t.boardingStop?.name ?? 'Origin'} → {t.alightingStop?.name ?? 'Destination'} |{' '}
+                    {t.serviceDate}
+                  </div>
+                </div>
+                <div style={{ textAlign: 'right' }}>
+                  <strong>{formatPaiseToInr(t.farePaise)}</strong>
+                  <div className="muted">
+                    {t.seatsAvailable}/{t.seatsTotal} seats left
+                  </div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
     </main>
   );
 }

@@ -16,7 +16,11 @@ import { AuditService } from './modules/audit/service.js';
 import { AuthRepository } from './modules/auth/repository.js';
 import { registerAuthRoutes } from './modules/auth/routes.js';
 import { AuthService } from './modules/auth/service.js';
-import { registerOperatorProbeRoutes } from './modules/operator/routes.js';
+import { OperatorRepository } from './modules/operator/repository.js';
+import { registerOperatorRoutes } from './modules/operator/routes.js';
+import { OperatorService } from './modules/operator/service.js';
+import { TripsRepository } from './modules/trips/repository.js';
+import { registerTripRoutes } from './modules/trips/routes.js';
 
 export interface BuildAppDeps {
   env: AppEnv;
@@ -25,6 +29,10 @@ export interface BuildAppDeps {
   smsProvider?: SmsProvider;
   rateLimiter?: InMemoryRateLimiter;
   nowFn?: () => Date;
+}
+
+export interface AppContext {
+  operatorService?: OperatorService;
 }
 
 export function buildApp({
@@ -111,6 +119,14 @@ export function buildApp({
       audit: auditService,
       env,
     });
+    const operatorRepo = new OperatorRepository(db);
+    const operatorService = new OperatorService({
+      db,
+      repo: operatorRepo,
+      audit: auditService,
+      nowFn,
+    });
+    const tripsRepo = new TripsRepository(db);
 
     registerAuthRoutes(app, authService, {
       authenticate,
@@ -121,9 +137,14 @@ export function buildApp({
       auditService,
       requireRoles,
     });
-    registerOperatorProbeRoutes(app, {
+    registerOperatorRoutes(app, {
       adminRepo,
+      operatorService,
       requireRoles,
+    });
+    registerTripRoutes(app, {
+      tripsRepo,
+      nowFn,
     });
   }
 

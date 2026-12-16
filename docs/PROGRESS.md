@@ -2,10 +2,10 @@
 
 ## Current
 
-- Phase: 2 - Operator setup (starting next)
-- Branch: main (phase-1-foundation merged & tagged phase-1-done)
+- Phase: 3 - Booking and payment (awaiting CP1 plan approval next)
+- Branch: main (phase-2-operator-setup merged & tagged phase-2-done)
 - Last updated: 2026-12-16
-- Next action: Write /docs/plans/phase-2.md on branch phase-2-operator-setup
+- Next action: Write /docs/plans/phase-3.md on branch phase-3-booking-payment and pause at CP1
 
 ## Phase status
 
@@ -13,8 +13,8 @@
 | ----- | ------------------------ | -------------------------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0     | Setup and tooling        | DONE                                         | phase-0-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 2/2, api 7/7, web 1/1); `pnpm db:migrate`/`rollback`/`reset` PASS; `pnpm test:integration` PASS (api 2/2 on Postgres 19); `curl http://127.0.0.1:3000/health` 200 OK |
 | 1     | Foundation               | DONE                                         | phase-1-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 3/3, api 16/16, web 1/1); `pnpm test:integration` PASS (5/5 on Postgres 19); curl walkthrough + DB hash check PASS                                                   |
-| 2     | Operator setup           | TODO                                         |              |                                                                                                                                                                                                                                                           |
-| 2     | Operator setup           | TODO                                         |              |                                                                                                                                                                                                                                                           |
+| 2     | Operator setup           | DONE                                         | phase-2-done | `pnpm lint` PASS; `pnpm typecheck` PASS; `pnpm build` PASS; `pnpm test` PASS (shared 4/4, api 18/18, web 2/2); `pnpm test:integration` PASS (8/8 on Postgres 19); `seed:demo` idempotent (60 trips, 6 stop-fares); `GET /trips` verified                  |
+| 3     | Booking and payment      | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 3     | Booking and payment      | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 4     | Cancellation and refunds | TODO                                         |              |                                                                                                                                                                                                                                                           |
 | 5     | Appless QR booking       | TODO                                         |              |                                                                                                                                                                                                                                                           |
@@ -33,6 +33,7 @@
 ## UNVERIFIED items (need human or environment)
 
 - `docker compose up -d` against port 5432 — run `docker compose up -d` on a clean host where port 5432 is free (on this machine Windows PostgreSQL 19 occupies 5432, so real Postgres verification ran against an isolated local Postgres 19 cluster on port 55432) — blocks gate? N
+- Interactive browser walkthrough of `/operator` dashboard UI — run `pnpm dev` and click through `/operator` on a mobile viewport (API endpoints, `vite build`, and SSR render were verified) — blocks gate? N
 
 ## TODO(human)
 
@@ -47,3 +48,4 @@
 - 2026-12-16 — Completed CP0 kickoff with user, created docs/decisions.md and docs/PROGRESS.md, updated docs/architecture.md with CP0 overrides.
 - 2026-12-16 — Completed Phase 0 monorepo setup (Fastify API, Vite/React PWA shell, shared package, SQL migration runner, CI workflow, unit & integration tests against Postgres 19), verified `/health`, merged to `main` and tagged `phase-0-done`.
 - 2026-12-16 — Completed Phase 1 foundation (`0002_foundation_core`, OTP + staff auth with refresh rotation & reuse detection, RBAC matrix, super-admin operator creation, audit log, PII masking, Twilio + dev console SMS adapters, seed script), verified curl walkthrough & DB hashes, merged to `main` and tagged `phase-1-done`.
+- 2026-12-16 — Completed Phase 2 operator setup (`0003_operator_setup`, stops/routes/integrated stop-to-stop fares with configurable ₹100 min fare, buses, drivers & assignments, refund policies, schedules, edit-rule protection, 30-day IST trip generation, public `/trips`, demo seed, mobile-friendly `/operator` dashboard), merged to `main` and tagged `phase-2-done`.
