@@ -468,6 +468,15 @@ export function TripBookingPage({
               Ticket Code: <strong>{activeBooking.ticketCode}</strong> (show to conductor on
               boarding)
             </div>
+            <div style={{ marginTop: '0.5rem' }}>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => onNavigate(`/track/${activeBooking.tripId}`)}
+              >
+                Track Live Bus
+              </button>
+            </div>
             <PushPermissionPrompt />
 
             {refundPreview?.canCancel && (

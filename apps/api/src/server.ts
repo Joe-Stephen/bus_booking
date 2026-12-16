@@ -15,25 +15,52 @@ async function start(): Promise<void> {
     emitSeatsUpdate(tripId, seatsAvailable) {
       liveRealtimeRef.current?.emitSeatsUpdate(tripId, seatsAvailable);
     },
+    emitTripLocation(pos) {
+      liveRealtimeRef.current?.emitTripLocation?.(pos);
+    },
+    emitTripEta(eta) {
+      liveRealtimeRef.current?.emitTripEta?.(eta);
+    },
+    emitTripStatus(tripId, status) {
+      liveRealtimeRef.current?.emitTripStatus?.(tripId, status);
+    },
+    getTrackingViewerCount(tripId) {
+      return liveRealtimeRef.current?.getTrackingViewerCount?.(tripId) ?? 0;
+    },
     async close() {
       await liveRealtimeRef.current?.close();
     },
   };
 
-  const { app, operatorService, paymentsService, refundsService, notificationsService } =
-    buildAppWithRuntime({
-      env,
-      db,
-      checkDb: () => checkDbHealth(pool),
-      realtime: realtimeProxy,
-    });
+  const {
+    app,
+    operatorService,
+    paymentsService,
+    refundsService,
+    notificationsService,
+    trackingService,
+    socketTrackingHandlers,
+  } = buildAppWithRuntime({
+    env,
+    db,
+    checkDb: () => checkDbHealth(pool),
+    realtime: realtimeProxy,
+  });
 
-  const liveRealtime = createSocketRealtime(app.server, env.APP_BASE_URL, app.log);
+  const liveRealtime = createSocketRealtime(
+    app.server,
+    env.APP_BASE_URL,
+    app.log,
+    socketTrackingHandlers,
+  );
   liveRealtimeRef.current = liveRealtime;
 
   const tripJob = operatorService ? startTripGenerationJob(operatorService, app.log) : null;
   const bookingJobs = paymentsService
-    ? startBookingJobs({ paymentsService, refundsService, notificationsService }, app.log)
+    ? startBookingJobs(
+        { paymentsService, refundsService, notificationsService, trackingService },
+        app.log,
+      )
     : null;
 
   const shutdown = async (signal: string): Promise<void> => {

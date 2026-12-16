@@ -113,7 +113,18 @@ export function TicketPage({ ticketToken }: { ticketToken: string }) {
         </div>
       )}
 
-      <p className="muted">Live Bus Tracking: Available once the trip is in progress (Phase 8).</p>
+      {ticket.status === 'confirmed' ? (
+        <p>
+          <a
+            className="btn btn-secondary"
+            href={`/track/${ticket.tripId}?ticketToken=${encodeURIComponent(ticketToken)}`}
+          >
+            Track Live Bus
+          </a>
+        </p>
+      ) : (
+        <p className="muted">Live Bus Tracking is available for confirmed tickets.</p>
+      )}
 
       {ticket.status === 'confirmed' && refundPreview?.canCancel && (
         <div style={{ marginTop: '0.75rem' }}>

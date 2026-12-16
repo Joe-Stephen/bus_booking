@@ -60,6 +60,7 @@ const envSchema = z
     MAP_TILE_STYLE_URL: z.string().url().default('https://tiles.openfreemap.org/styles/liberty'),
     ROUTING_BASE_URL: z.string().url().default('https://api.openrouteservice.org'),
     ROUTING_API_KEY: z.string().optional().default(''),
+    LOCATION_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(30),
     SEED_SUPER_ADMIN_PHONE: z.string().optional().default(''),
     SEED_SUPER_ADMIN_NAME: z.string().optional().default('Platform Super Admin'),
     SEED_SUPER_ADMIN_PASSWORD: z.string().optional().default(''),

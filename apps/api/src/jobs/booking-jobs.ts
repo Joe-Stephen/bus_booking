@@ -2,16 +2,20 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { NotificationsService } from '../modules/notifications/service.js';
 import type { PaymentsService } from '../modules/payments/service.js';
 import type { RefundsService } from '../modules/refunds/service.js';
+import type { TrackingService } from '../modules/tracking/service.js';
 
+const THIRTY_SECONDS_MS = 30 * 1000;
 const ONE_MINUTE_MS = 60 * 1000;
 const FIVE_MINUTES_MS = 5 * 60 * 1000;
 const ONE_HOUR_MS = 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export function startBookingJobs(
   deps: {
     paymentsService: PaymentsService;
     refundsService?: RefundsService;
     notificationsService?: NotificationsService;
+    trackingService?: TrackingService;
   },
   logger: FastifyBaseLogger,
 ): { stop: () => void } {
@@ -34,6 +38,24 @@ export function startBookingJobs(
     : null;
   notificationsTimer?.unref();
 
+  const etaTimer = deps.trackingService
+    ? setInterval(() => {
+        void deps.trackingService!.computeActiveTripEtas().catch((err: unknown) => {
+          logger.error({ err }, 'compute-etas job failed');
+        });
+      }, THIRTY_SECONDS_MS)
+    : null;
+  etaTimer?.unref();
+
+  const purgeSamplesTimer = deps.trackingService
+    ? setInterval(() => {
+        void deps.trackingService!.purgeOldLocationSamples().catch((err: unknown) => {
+          logger.error({ err }, 'purge-location-samples job failed');
+        });
+      }, ONE_DAY_MS)
+    : null;
+  purgeSamplesTimer?.unref();
+
   const retryRefundsTimer = deps.refundsService
     ? setInterval(() => {
         void deps.refundsService!.retryPendingRefunds().catch((err: unknown) => {
@@ -54,6 +76,8 @@ export function startBookingJobs(
     stop: () => {
       clearInterval(expireTimer);
       if (notificationsTimer) clearInterval(notificationsTimer);
+      if (etaTimer) clearInterval(etaTimer);
+      if (purgeSamplesTimer) clearInterval(purgeSamplesTimer);
       if (retryRefundsTimer) clearInterval(retryRefundsTimer);
       clearInterval(reconcileTimer);
     },

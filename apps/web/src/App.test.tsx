@@ -35,4 +35,11 @@ describe('Web PWA shell', () => {
     const html = renderToString(<App initialPath="/booking-groups/group-uuid-1" />);
     expect(html).toContain('Loading booking group');
   });
+
+  it('renders driver login portal when visiting /driver and loading tracking view at /track/:id', () => {
+    const driverHtml = renderToString(<App initialPath="/driver" />);
+    expect(driverHtml).toContain('Driver Trip Portal');
+    const trackHtml = renderToString(<App initialPath="/track/trip-uuid-1" />);
+    expect(trackHtml).toContain('Loading live tracking');
+  });
 });
