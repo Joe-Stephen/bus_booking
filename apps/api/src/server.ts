@@ -20,19 +20,20 @@ async function start(): Promise<void> {
     },
   };
 
-  const { app, operatorService, paymentsService, refundsService } = buildAppWithRuntime({
-    env,
-    db,
-    checkDb: () => checkDbHealth(pool),
-    realtime: realtimeProxy,
-  });
+  const { app, operatorService, paymentsService, refundsService, notificationsService } =
+    buildAppWithRuntime({
+      env,
+      db,
+      checkDb: () => checkDbHealth(pool),
+      realtime: realtimeProxy,
+    });
 
   const liveRealtime = createSocketRealtime(app.server, env.APP_BASE_URL, app.log);
   liveRealtimeRef.current = liveRealtime;
 
   const tripJob = operatorService ? startTripGenerationJob(operatorService, app.log) : null;
   const bookingJobs = paymentsService
-    ? startBookingJobs({ paymentsService, refundsService }, app.log)
+    ? startBookingJobs({ paymentsService, refundsService, notificationsService }, app.log)
     : null;
 
   const shutdown = async (signal: string): Promise<void> => {

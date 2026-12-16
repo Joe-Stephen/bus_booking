@@ -15,6 +15,7 @@ export interface NotificationHook {
     reason: string;
     affectedBookingIds: string[];
   }): Promise<void>;
+  onRefundProcessed?(refundId: string): Promise<void>;
 }
 
 export class NoopNotificationHook implements NotificationHook {
@@ -647,6 +648,10 @@ export class RefundsService {
         }
         return saved;
       });
+
+      if (updatedRefund.status === 'processed' && this.notifications.onRefundProcessed) {
+        await this.notifications.onRefundProcessed(updatedRefund.id);
+      }
 
       return updatedRefund;
     } catch (error) {
