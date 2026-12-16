@@ -80,6 +80,7 @@ export interface DeviceTokensTable {
   user_id: string;
   token: string;
   platform: 'web' | 'android' | 'ios';
+  subscription_json: Record<string, unknown> | null;
   last_seen_at: Generated<Date>;
   created_at: ColumnType<Date, string | undefined, never>;
 }
@@ -298,6 +299,38 @@ export interface QrTokensTable {
   created_at: ColumnType<Date, string | undefined, never>;
 }
 
+export interface NotificationPreferencesTable {
+  user_id: string;
+  push_enabled: Generated<boolean>;
+  email_enabled: Generated<boolean>;
+  sms_enabled: Generated<boolean>;
+  email_address: string | null;
+  locale: Generated<string>;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | Date | undefined, string | Date>;
+}
+
+export interface NotificationsTable {
+  id: Generated<string>;
+  user_id: string | null;
+  operator_id: string | null;
+  device_token_id: string | null;
+  channel: 'push' | 'email' | 'sms';
+  template_key: string;
+  locale: Generated<string>;
+  recipient_hint: string | null;
+  payload: Generated<Record<string, unknown>>;
+  dedupe_key: string;
+  status: Generated<'pending' | 'sent' | 'dead_letter'>;
+  attempts: Generated<number>;
+  max_attempts: Generated<number>;
+  next_attempt_at: Generated<Date>;
+  last_error: string | null;
+  sent_at: Date | null;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
 export interface Database {
   schema_migrations: {
     version: string;
@@ -325,6 +358,8 @@ export interface Database {
   ledger_entries: LedgerEntriesTable;
   refunds: RefundsTable;
   qr_tokens: QrTokensTable;
+  notification_preferences: NotificationPreferencesTable;
+  notifications: NotificationsTable;
 }
 
 export interface DbConnection {

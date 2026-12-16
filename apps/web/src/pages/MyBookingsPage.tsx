@@ -16,17 +16,31 @@ interface MyBookingItem {
   ticketCode: string;
 }
 
+interface NotificationPrefs {
+  pushEnabled: boolean;
+  emailEnabled: boolean;
+  smsEnabled: boolean;
+  emailAddress: string | null;
+  locale: 'en' | 'ml' | 'hi';
+}
+
 export function MyBookingsPage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [phone, setPhone] = useState('');
   const [otpSent, setOtpSent] = useState(false);
   const [code, setCode] = useState('');
   const [bookings, setBookings] = useState<MyBookingItem[]>([]);
+  const [prefs, setPrefs] = useState<NotificationPrefs | null>(null);
+  const [prefSaved, setPrefSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadBookings = useCallback(async () => {
-    const res = await apiRequest<{ items: MyBookingItem[] }>('/me/bookings');
-    setBookings(res.items);
+    const [bookRes, prefRes] = await Promise.all([
+      apiRequest<{ items: MyBookingItem[] }>('/me/bookings'),
+      apiRequest<{ preferences: NotificationPrefs }>('/me/notification-preferences'),
+    ]);
+    setBookings(bookRes.items);
+    setPrefs(prefRes.preferences);
   }, []);
 
   useEffect(() => {
@@ -150,6 +164,68 @@ export function MyBookingsPage({ onNavigate }: { onNavigate: (path: string) => v
           </div>
         ))}
       </div>
+
+      {prefs && (
+        <div className="card">
+          <h3>Notification Preferences</h3>
+          {prefSaved && <div className="alert alert-success">{prefSaved}</div>}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setError(null);
+              setPrefSaved(null);
+              void apiRequest<{ preferences: NotificationPrefs }>('/me/notification-preferences', {
+                method: 'PUT',
+                body: JSON.stringify(prefs),
+              })
+                .then((res) => {
+                  setPrefs(res.preferences);
+                  setPrefSaved('Preferences saved.');
+                })
+                .catch((err: Error) => setError(err.message));
+            }}
+          >
+            <div className="form-grid">
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <input
+                  type="checkbox"
+                  checked={prefs.pushEnabled}
+                  onChange={(e) => setPrefs({ ...prefs, pushEnabled: e.target.checked })}
+                />
+                Push Alerts (Reminders, Delays & Refunds)
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <input
+                  type="checkbox"
+                  checked={prefs.smsEnabled}
+                  onChange={(e) => setPrefs({ ...prefs, smsEnabled: e.target.checked })}
+                />
+                SMS Confirmation Alerts
+              </label>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <input
+                  type="checkbox"
+                  checked={prefs.emailEnabled}
+                  onChange={(e) => setPrefs({ ...prefs, emailEnabled: e.target.checked })}
+                />
+                Email Alerts
+              </label>
+              <label>
+                Email Address (optional)
+                <input
+                  type="email"
+                  value={prefs.emailAddress ?? ''}
+                  onChange={(e) => setPrefs({ ...prefs, emailAddress: e.target.value || null })}
+                  placeholder="you@example.com"
+                />
+              </label>
+            </div>
+            <button type="submit" className="btn btn-secondary btn-small">
+              Save Preferences
+            </button>
+          </form>
+        </div>
+      )}
     </section>
   );
 }

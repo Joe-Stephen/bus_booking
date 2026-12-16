@@ -2,6 +2,7 @@ import { formatPaiseToInr, type AuthUser } from '@bus-booking/shared';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import { apiRequest, getAccessToken, setAccessToken } from '../api';
+import { PushPermissionPrompt } from '../components/PushPermissionPrompt';
 
 interface TripStop {
   stopId: string;
@@ -351,6 +352,8 @@ export function TripBookingPage({
               Ticket Code: <strong>{activeBooking.ticketCode}</strong> (show to conductor on
               boarding)
             </div>
+            <PushPermissionPrompt />
+
             {refundPreview?.canCancel && (
               <div style={{ marginTop: '0.75rem' }}>
                 <p className="muted">

@@ -28,6 +28,12 @@ interface WebhookPayloadShape {
   };
 }
 
+export interface PaymentNotificationHook {
+  onBookingGroupConfirmed(groupId: string): Promise<void>;
+  onPaymentFailed(groupId: string): Promise<void>;
+  onRefundProcessed(refundId: string): Promise<void>;
+}
+
 export interface PaymentsTestHooks {
   beforeConfirmCommit?: (trx: Transaction<Database>) => Promise<void>;
 }
@@ -37,6 +43,7 @@ export class PaymentsService {
   private readonly razorpay: RazorpayClient;
   private readonly audit: AuditService;
   private readonly realtime: RealtimeBroadcaster;
+  private readonly notifications?: PaymentNotificationHook;
   private readonly env: AppEnv;
   private readonly logger: FastifyBaseLogger;
   private readonly nowFn: () => Date;
@@ -47,6 +54,7 @@ export class PaymentsService {
     razorpay: RazorpayClient;
     audit: AuditService;
     realtime: RealtimeBroadcaster;
+    notifications?: PaymentNotificationHook;
     env: AppEnv;
     logger: FastifyBaseLogger;
     nowFn?: () => Date;
@@ -56,6 +64,7 @@ export class PaymentsService {
     this.razorpay = deps.razorpay;
     this.audit = deps.audit;
     this.realtime = deps.realtime;
+    this.notifications = deps.notifications;
     this.env = deps.env;
     this.logger = deps.logger;
     this.nowFn = deps.nowFn ?? (() => new Date());
@@ -128,6 +137,9 @@ export class PaymentsService {
             paymentId: string;
             amountPaise: number;
           },
+          confirmedGroupId: undefined as string | undefined,
+          failedGroupId: undefined as string | undefined,
+          processedRefundId: undefined as string | undefined,
         };
       }
 
@@ -137,6 +149,9 @@ export class PaymentsService {
         null;
       let webhookStatus: 'processed' | 'ignored' | 'failed' = 'ignored';
       let errorMessage: string | null = null;
+      let confirmedGroupId: string | undefined;
+      let failedGroupId: string | undefined;
+      let processedRefundId: string | undefined;
 
       if (
         (eventType === 'payment.captured' || eventType === 'order.paid') &&
@@ -148,16 +163,19 @@ export class PaymentsService {
         errorMessage = res.errorMessage ?? null;
         seatUpdates.push(...res.seatUpdates);
         autoRefund = res.autoRefund ?? null;
+        confirmedGroupId = res.confirmedGroupId;
       } else if (eventType === 'payment.failed' && paymentEntity && paymentEntity.order_id) {
         const res = await this.applyFailedPaymentInTrx(trx, paymentEntity, now);
         webhookStatus = res.webhookStatus;
         seatUpdates.push(...res.seatUpdates);
+        failedGroupId = res.failedGroupId;
       } else if (
         (eventType === 'refund.processed' || eventType === 'refund.failed') &&
         refundEntity
       ) {
         const res = await this.applyRefundWebhookInTrx(trx, eventType, refundEntity, now);
         webhookStatus = res.webhookStatus;
+        processedRefundId = res.processedRefundId;
       }
 
       await trx
@@ -170,7 +188,14 @@ export class PaymentsService {
         .where('id', '=', insertedEvent.id)
         .execute();
 
-      return { status: webhookStatus, seatUpdates, autoRefund };
+      return {
+        status: webhookStatus,
+        seatUpdates,
+        autoRefund,
+        confirmedGroupId,
+        failedGroupId,
+        processedRefundId,
+      };
     });
 
     for (const update of txResult.seatUpdates) {
@@ -179,6 +204,16 @@ export class PaymentsService {
 
     if (txResult.autoRefund) {
       await this.executeAutoRefund(txResult.autoRefund);
+    }
+
+    if (txResult.confirmedGroupId && this.notifications) {
+      await this.notifications.onBookingGroupConfirmed(txResult.confirmedGroupId);
+    }
+    if (txResult.failedGroupId && this.notifications) {
+      await this.notifications.onPaymentFailed(txResult.failedGroupId);
+    }
+    if (txResult.processedRefundId && this.notifications) {
+      await this.notifications.onRefundProcessed(txResult.processedRefundId);
     }
 
     return { status: txResult.status };
@@ -237,6 +272,7 @@ export class PaymentsService {
     errorMessage?: string;
     seatUpdates: Array<{ tripId: string; seatsAvailable: number }>;
     autoRefund?: { paymentRowId: string; paymentId: string; amountPaise: number };
+    confirmedGroupId?: string;
   }> {
     if (!entity.order_id) {
       return { webhookStatus: 'ignored', seatUpdates: [] };
@@ -475,7 +511,7 @@ export class PaymentsService {
       'Payment captured and bookings confirmed',
     );
 
-    return { webhookStatus: 'processed', seatUpdates };
+    return { webhookStatus: 'processed', seatUpdates, confirmedGroupId: group.id };
   }
 
   async applyFailedPaymentInTrx(
@@ -485,6 +521,7 @@ export class PaymentsService {
   ): Promise<{
     webhookStatus: 'processed' | 'ignored';
     seatUpdates: Array<{ tripId: string; seatsAvailable: number }>;
+    failedGroupId?: string;
   }> {
     if (!entity.order_id) {
       return { webhookStatus: 'ignored', seatUpdates: [] };
@@ -557,7 +594,11 @@ export class PaymentsService {
       .where('status', 'in', ['held', 'pending_payment'])
       .execute();
 
-    return { webhookStatus: 'processed', seatUpdates };
+    return {
+      webhookStatus: 'processed',
+      seatUpdates,
+      failedGroupId: bookings.length > 0 ? payment.group_id : undefined,
+    };
   }
 
   async applyRefundWebhookInTrx(
@@ -565,7 +606,7 @@ export class PaymentsService {
     eventType: 'refund.processed' | 'refund.failed',
     entity: RazorpayRefundEntity,
     now: Date,
-  ): Promise<{ webhookStatus: 'processed' | 'ignored' }> {
+  ): Promise<{ webhookStatus: 'processed' | 'ignored'; processedRefundId?: string }> {
     let refund = await trx
       .selectFrom('refunds')
       .selectAll()
@@ -629,12 +670,12 @@ export class PaymentsService {
         }
       }
 
-      return { webhookStatus: 'processed' };
+      return { webhookStatus: 'processed', processedRefundId: refund.id };
     }
 
     // refund.failed
     if (refund.status === 'processed') {
-      return { webhookStatus: 'processed' };
+      return { webhookStatus: 'processed', processedRefundId: refund.id };
     }
 
     await trx
@@ -743,6 +784,9 @@ export class PaymentsService {
       if (res.autoRefund) {
         await this.executeAutoRefund(res.autoRefund);
       }
+      if (res.confirmedGroupId && this.notifications) {
+        await this.notifications.onBookingGroupConfirmed(res.confirmedGroupId);
+      }
       return;
     }
 
@@ -759,6 +803,9 @@ export class PaymentsService {
         );
       for (const update of res.seatUpdates) {
         this.realtime.emitSeatsUpdate(update.tripId, update.seatsAvailable);
+      }
+      if (res.failedGroupId && this.notifications) {
+        await this.notifications.onPaymentFailed(res.failedGroupId);
       }
     }
   }

@@ -20,6 +20,16 @@ import { AuthService } from './modules/auth/service.js';
 import { BookingsRepository } from './modules/bookings/repository.js';
 import { registerBookingRoutes } from './modules/bookings/routes.js';
 import { BookingsService } from './modules/bookings/service.js';
+import {
+  DevConsoleEmailProvider,
+  DevConsolePushProvider,
+  FcmWebPushProvider,
+  WebhookEmailProvider,
+  type EmailProvider,
+  type PushProvider,
+} from './modules/notifications/channels.js';
+import { registerNotificationRoutes } from './modules/notifications/routes.js';
+import { NotificationsService } from './modules/notifications/service.js';
 import { OperatorRepository } from './modules/operator/repository.js';
 import { registerOperatorRoutes } from './modules/operator/routes.js';
 import { OperatorService } from './modules/operator/service.js';
@@ -39,6 +49,8 @@ export interface BuildAppDeps {
   checkDb: () => Promise<boolean>;
   db?: Kysely<Database>;
   smsProvider?: SmsProvider;
+  pushProvider?: PushProvider;
+  emailProvider?: EmailProvider;
   razorpayClient?: RazorpayClient;
   realtime?: RealtimeBroadcaster;
   rateLimiter?: InMemoryRateLimiter;
@@ -52,6 +64,7 @@ export interface BuiltAppRuntime {
   operatorService?: OperatorService;
   paymentsService?: PaymentsService;
   refundsService?: RefundsService;
+  notificationsService?: NotificationsService;
   realtime: RealtimeBroadcaster;
 }
 
@@ -60,6 +73,8 @@ export function buildAppWithRuntime({
   checkDb,
   db,
   smsProvider,
+  pushProvider,
+  emailProvider,
   razorpayClient,
   realtime,
   rateLimiter,
@@ -174,11 +189,40 @@ export function buildAppWithRuntime({
     logger: app.log,
     nowFn,
   });
+  const resolvedPushProvider: PushProvider =
+    pushProvider ??
+    (env.FCM_CREDENTIALS || env.VAPID_PRIVATE_KEY
+      ? new FcmWebPushProvider({
+          fcmCredentialsJson: env.FCM_CREDENTIALS,
+          vapidPublicKey: env.VAPID_PUBLIC_KEY,
+          vapidPrivateKey: env.VAPID_PRIVATE_KEY,
+          vapidSubject: env.VAPID_SUBJECT,
+          logger: app.log,
+        })
+      : new DevConsolePushProvider(app.log));
+
+  const resolvedEmailProvider: EmailProvider =
+    emailProvider ??
+    (env.EMAIL_PROVIDER === 'webhook' && env.EMAIL_WEBHOOK_URL
+      ? new WebhookEmailProvider(env.EMAIL_WEBHOOK_URL)
+      : new DevConsoleEmailProvider(app.log));
+
+  const notificationsService = new NotificationsService({
+    db,
+    pushProvider: resolvedPushProvider,
+    emailProvider: resolvedEmailProvider,
+    smsProvider: resolvedSmsProvider,
+    env,
+    logger: app.log,
+    nowFn,
+  });
+
   const paymentsService = new PaymentsService({
     db,
     razorpay: resolvedRazorpayClient,
     audit: auditService,
     realtime: resolvedRealtime,
+    notifications: notificationsService,
     env,
     logger: app.log,
     nowFn,
@@ -191,7 +235,7 @@ export function buildAppWithRuntime({
     razorpay: resolvedRazorpayClient,
     audit: auditService,
     realtime: resolvedRealtime,
-    notifications: notificationHook,
+    notifications: notificationHook ?? notificationsService,
     logger: app.log,
     nowFn,
   });
@@ -240,8 +284,20 @@ export function buildAppWithRuntime({
   registerPaymentWebhookRoutes(app, {
     paymentsService,
   });
+  registerNotificationRoutes(app, {
+    notificationsService,
+    authenticate,
+    vapidPublicKey: env.VAPID_PUBLIC_KEY,
+  });
 
-  return { app, operatorService, paymentsService, refundsService, realtime: resolvedRealtime };
+  return {
+    app,
+    operatorService,
+    paymentsService,
+    refundsService,
+    notificationsService,
+    realtime: resolvedRealtime,
+  };
 }
 
 export function buildApp(deps: BuildAppDeps): FastifyInstance {

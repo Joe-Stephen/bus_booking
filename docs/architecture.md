@@ -156,7 +156,7 @@ Public / customer:
 - `POST /bookings` (single), `POST /bookings/recurring`
 - `POST /bookings/:id/cancel` (whole-booking cancel; owner, `ticket_token` holder, or operator_admin), `GET /bookings/:id/refund-preview`, `GET /bookings/:id`, `POST /bookings/:id/sync-payment`, `GET /me/bookings`
 - `GET /q/:qrToken` (resolve QR), `GET /t/:ticketToken` (ticket view)
-- `POST /devices` (register push token)
+- `POST /devices` (register push token / Web Push subscription), `GET /notifications/vapid-public-key`, `GET /me/notification-preferences`, `PUT /me/notification-preferences`, `GET /me/notifications`
 
 Payments:
 
@@ -235,7 +235,7 @@ Use a simple Postgres-backed queue (for example pg-boss) before introducing Redi
 
 ## 10. Configuration (environment variables)
 
-`DATABASE_URL`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `MAX_ACTIVE_HOLDS_PER_USER` (default 3), `MAX_ACTIVE_HOLDS_PER_IP` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
+`DATABASE_URL`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `EMAIL_PROVIDER` (`console`|`webhook`), `EMAIL_WEBHOOK_URL`, `TRIP_REMINDER_HOURS_BEFORE` (default 2), `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `MAX_ACTIVE_HOLDS_PER_USER` (default 3), `MAX_ACTIVE_HOLDS_PER_IP` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
 Never commit real values. Keep `.env.example` current.
 
 ## 11. Non-functional targets
