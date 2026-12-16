@@ -1,6 +1,7 @@
 import { formatPaiseToInr, type AuthUser, type RefundRule } from '@bus-booking/shared';
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest, setAccessToken } from '../api';
+import { MapView } from '../components/MapView';
 import { renderQrSvg } from '../lib/qr-svg';
 
 interface OperatorProfile {
@@ -110,7 +111,16 @@ interface VerifiedTicket {
   alightingStopName: string;
 }
 
-type TabKey = 'routes' | 'buses' | 'drivers' | 'schedules' | 'refunds' | 'trips' | 'qr';
+interface FleetActiveItem {
+  tripId: string;
+  routeName: string;
+  busRegNo: string;
+  busName: string;
+  latestLocation: { lat: number; lng: number; heading: number | null; ts: number } | null;
+  eta: { nextStopName: string; etaSeconds: number } | null;
+}
+
+type TabKey = 'routes' | 'buses' | 'drivers' | 'schedules' | 'refunds' | 'trips' | 'qr' | 'fleet';
 
 export function OperatorDashboard() {
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -175,6 +185,12 @@ export function OperatorDashboard() {
   const [qrTokens, setQrTokens] = useState<QrTokenItem[]>([]);
   const [verifyCode, setVerifyCode] = useState('');
   const [verifiedTicket, setVerifiedTicket] = useState<VerifiedTicket | null>(null);
+  const [fleetActive, setFleetActive] = useState<FleetActiveItem[]>([]);
+
+  const loadFleet = useCallback(async () => {
+    const res = await apiRequest<{ items: FleetActiveItem[] }>('/operator/tracking/active');
+    setFleetActive(res.items);
+  }, []);
 
   const loadAll = useCallback(async () => {
     const [
@@ -542,13 +558,17 @@ export function OperatorDashboard() {
             ['refunds', 'Refund Policy'],
             ['trips', 'Upcoming Trips'],
             ['qr', 'QR & Verify'],
+            ['fleet', 'Live Fleet Map'],
           ] as Array<[TabKey, string]>
         ).map(([key, label]) => (
           <button
             key={key}
             type="button"
             className={`tab-btn ${activeTab === key ? 'active' : ''}`}
-            onClick={() => setActiveTab(key)}
+            onClick={() => {
+              setActiveTab(key);
+              if (key === 'fleet') void loadFleet().catch((err: Error) => setError(err.message));
+            }}
           >
             {label}
           </button>
@@ -1282,6 +1302,44 @@ export function OperatorDashboard() {
             </div>
           </div>
         </>
+      )}
+
+      {activeTab === 'fleet' && (
+        <div className="card">
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              marginBottom: '0.75rem',
+              flexWrap: 'wrap',
+              gap: '0.5rem',
+            }}
+          >
+            <div>
+              <h3 style={{ margin: 0 }}>Live Fleet Map (Read-Only)</h3>
+              <div className="muted">Active in-progress buses: {fleetActive.length}</div>
+            </div>
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={() => void loadFleet().catch((err: Error) => setError(err.message))}
+            >
+              Refresh Positions
+            </button>
+          </div>
+          <MapView
+            buses={fleetActive
+              .filter((f) => f.latestLocation !== null)
+              .map((f) => ({
+                id: f.tripId,
+                label: `${f.busRegNo} — ${f.routeName}`,
+                lat: f.latestLocation!.lat,
+                lng: f.latestLocation!.lng,
+                heading: f.latestLocation!.heading,
+              }))}
+          />
+        </div>
       )}
     </section>
   );

@@ -193,7 +193,7 @@ export class QrService {
               status: row.refund_status,
             }
           : null,
-        trackingAvailable: false, // Enabled in Phase 8
+        trackingAvailable: row.status === 'confirmed' || row.status === 'completed',
         createdAt: row.created_at.toISOString(),
       },
     };

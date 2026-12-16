@@ -155,7 +155,7 @@ Public / customer:
 - `GET /trips` (`?from=&to=&date=&page=&limit=`), `GET /trips/:id` (returns ordered stops and stop-to-stop fare pairs)
 - `POST /bookings` (single), `POST /bookings/recurring/preview`, `POST /bookings/recurring`, `GET /booking-groups/:id`, `POST /booking-groups/:id/sync-payment`
 - `POST /bookings/:id/cancel` (whole-booking cancel; owner, `ticket_token` holder, or operator_admin), `GET /bookings/:id/refund-preview`, `GET /bookings/:id`, `POST /bookings/:id/sync-payment`, `GET /me/bookings`
-- `GET /q/:qrToken` (resolve QR), `GET /t/:ticketToken` (ticket view)
+- `GET /q/:qrToken` (resolve QR), `GET /t/:ticketToken` (ticket view), `GET /tracking/trips/:id` (`?ticketToken=` or authenticated ticket holder)
 - `POST /devices` (register push token / Web Push subscription), `GET /notifications/vapid-public-key`, `GET /me/notification-preferences`, `PUT /me/notification-preferences`, `GET /me/notifications`
 
 Payments:
@@ -164,12 +164,12 @@ Payments:
 
 Driver:
 
-- `GET /driver/trips/today`, `POST /driver/trips/:id/start`, `POST /driver/trips/:id/end`
+- `GET /driver/trips/today`, `POST /driver/trips/:id/start`, `POST /driver/trips/:id/end`, `POST /driver/location`
 
 Operator:
 
 - `GET /operator/me`, CRUD: `/operator/buses`, `/operator/routes` (integrated stops + `route_stop_fares`), `/operator/stops`, `/operator/schedules`, `/operator/drivers`, `/operator/driver-assignments`, `/operator/refund-policy`
-- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/generate`, `POST /operator/trips/:id/cancel`, `GET /operator/qr-tokens`, `POST /operator/buses/:id/qr/rotate`, `POST /operator/routes/:id/qr/rotate`, `GET /operator/tickets/verify`, `GET /operator/payouts`
+- `GET /operator/bookings`, `GET /operator/trips`, `POST /operator/trips/generate`, `POST /operator/trips/:id/cancel`, `GET /operator/qr-tokens`, `POST /operator/buses/:id/qr/rotate`, `POST /operator/routes/:id/qr/rotate`, `GET /operator/tickets/verify`, `GET /operator/tracking/active`, `GET /operator/payouts`
 
 Super admin:
 
@@ -179,16 +179,21 @@ All list endpoints are paginated. All mutating endpoints accept an `Idempotency-
 
 ## 6. Realtime events (Socket.io)
 
-| Event             | Direction       | Room / auth                               | Payload                                            |
-| ----------------- | --------------- | ----------------------------------------- | -------------------------------------------------- |
-| `seats:update`    | server → client | `trip:{id}` (public read)                 | `{tripId, seatsAvailable}`                         |
-| `trip:location`   | server → client | `trip:{id}` (ticket holder / signed link) | `{tripId, lat, lng, heading, speed, ts}`           |
-| `trip:eta`        | server → client | `trip:{id}`                               | `{tripId, nextStopId, etaSeconds, computedAt}`     |
-| `trip:status`     | server → client | `trip:{id}`                               | `{tripId, status}`                                 |
-| `driver:location` | client → server | driver of that trip only                  | `{tripId, lat, lng, speed, heading, accuracy, ts}` |
-| `driver:config`   | server → client | driver socket                             | `{intervalMs}`                                     |
+| Event             | Direction       | Room / auth                             | Payload                                               |
+| ----------------- | --------------- | --------------------------------------- | ----------------------------------------------------- |
+| `seats:update`    | server → client | `trip:{id}` (public read)               | `{tripId, seatsAvailable}`                            |
+| `trip:location`   | server → client | `tracking:{id}` (ticket holder / token) | `{tripId, lat, lng, heading, speed, ts}`              |
+| `trip:eta`        | server → client | `tracking:{id}`                         | `{tripId, nextStopId, etaSeconds, computedAt, stale}` |
+| `trip:status`     | server → client | `tracking:{id}` & `trip:{id}`           | `{tripId, status}`                                    |
+| `driver:join`     | client → server | assigned driver only                    | `{tripId}`                                            |
+| `driver:location` | client → server | assigned driver of `in_progress` trip   | `{tripId, lat, lng, speed, heading, accuracy, ts}`    |
+| `driver:config`   | server → client | `driver:{id}`                           | `{tripId, intervalMs}` (`5000` w/ viewers vs `30000`) |
 
 Scale-out: use the Socket.io Redis adapter only when running multiple instances.
+
+**Mobile PWA background-GPS limitation:** Mobile browsers throttle or suspend Web Geolocation API callbacks when the screen locks or the browser moves to the background (even with best-effort `WakeLock`). For continuous reliable telemetry when drivers switch apps or lock phones, a lightweight native Android/iOS driver wrapper app is recommended post-v1.
+
+**Load benchmark (`apps/api/src/scripts/tracking-load-bench.ts`):** 50 active buses pushing 7 updates across a 30 s window (350 driver updates) to 500 concurrent Socket.io viewers (10 viewers/bus): `3,500` broadcasts delivered (`p50 = 180 ms`, `p95 = 258 ms`), `100` sampled DB rows persisted (`2` per bus @ 30 s cadence), `703 ms` user CPU, `239 MB` RSS.
 
 ## 7. Frontend structure
 
@@ -235,7 +240,7 @@ Use a simple Postgres-backed queue (for example pg-boss) before introducing Redi
 
 ## 10. Configuration (environment variables)
 
-`DATABASE_URL`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `EMAIL_PROVIDER` (`console`|`webhook`), `EMAIL_WEBHOOK_URL`, `TRIP_REMINDER_HOURS_BEFORE` (default 2), `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `MAX_ACTIVE_HOLDS_PER_USER` (default 3), `MAX_ACTIVE_HOLDS_PER_IP` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
+`DATABASE_URL`, `JWT_SECRET`, `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`, `FCM_CREDENTIALS`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `EMAIL_PROVIDER` (`console`|`webhook`), `EMAIL_WEBHOOK_URL`, `TRIP_REMINDER_HOURS_BEFORE` (default 2), `SMS_PROVIDER` (`console`|`twilio`), `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, `MAP_TILE_STYLE_URL` (default OpenFreeMap), `ROUTING_BASE_URL` (default OpenRouteService), `ROUTING_API_KEY`, `LOCATION_RETENTION_DAYS` (default 30), `APP_BASE_URL`, `HOLD_MINUTES` (default 5), `MAX_ACTIVE_HOLDS_PER_USER` (default 3), `MAX_ACTIVE_HOLDS_PER_IP` (default 5), `PLATFORM_DEFAULT_COMMISSION_BPS` (default 1000 = 10%), `DEFAULT_GATEWAY_FEE_BEARER` (default `platform`), `DEFAULT_MIN_FARE_PAISE` (default 10000 = ₹100), `TZ=Asia/Kolkata`.
 Never commit real values. Keep `.env.example` current.
 
 ## 11. Non-functional targets

@@ -40,9 +40,20 @@ import { QrService } from './modules/qr/service.js';
 import { RefundsRepository } from './modules/refunds/repository.js';
 import { registerRefundRoutes } from './modules/refunds/routes.js';
 import { RefundsService, type NotificationHook } from './modules/refunds/service.js';
+import {
+  OpenRouteServiceRoutingProvider,
+  type RoutingProvider,
+} from './modules/tracking/routing.js';
+import { registerTrackingRoutes } from './modules/tracking/routes.js';
+import { TrackingService } from './modules/tracking/service.js';
 import { TripsRepository } from './modules/trips/repository.js';
 import { registerTripRoutes } from './modules/trips/routes.js';
-import { NoopRealtimeBroadcaster, type RealtimeBroadcaster } from './realtime/socket.js';
+import {
+  NoopRealtimeBroadcaster,
+  type RealtimeBroadcaster,
+  type SocketTrackingHandlers,
+} from './realtime/socket.js';
+import { verifyAccessToken } from './lib/crypto.js';
 
 export interface BuildAppDeps {
   env: AppEnv;
@@ -51,6 +62,7 @@ export interface BuildAppDeps {
   smsProvider?: SmsProvider;
   pushProvider?: PushProvider;
   emailProvider?: EmailProvider;
+  routingProvider?: RoutingProvider;
   razorpayClient?: RazorpayClient;
   realtime?: RealtimeBroadcaster;
   rateLimiter?: InMemoryRateLimiter;
@@ -65,6 +77,8 @@ export interface BuiltAppRuntime {
   paymentsService?: PaymentsService;
   refundsService?: RefundsService;
   notificationsService?: NotificationsService;
+  trackingService?: TrackingService;
+  socketTrackingHandlers?: SocketTrackingHandlers;
   realtime: RealtimeBroadcaster;
 }
 
@@ -75,6 +89,7 @@ export function buildAppWithRuntime({
   smsProvider,
   pushProvider,
   emailProvider,
+  routingProvider,
   razorpayClient,
   realtime,
   rateLimiter,
@@ -249,6 +264,55 @@ export function buildAppWithRuntime({
     nowFn,
   });
 
+  const resolvedRoutingProvider: RoutingProvider =
+    routingProvider ??
+    new OpenRouteServiceRoutingProvider({
+      baseUrl: env.ROUTING_BASE_URL,
+      apiKey: env.ROUTING_API_KEY,
+    });
+
+  const trackingService = new TrackingService({
+    db,
+    routing: resolvedRoutingProvider,
+    audit: auditService,
+    realtime: resolvedRealtime,
+    notifications: notificationsService,
+    env,
+    logger: app.log,
+    nowFn,
+  });
+
+  const socketTrackingHandlers: SocketTrackingHandlers = {
+    async authenticateToken(token: string) {
+      const claims = verifyAccessToken(token, env.JWT_SECRET);
+      if (!claims) return null;
+      const user = await db
+        .selectFrom('users')
+        .select(['id', 'phone', 'name', 'email', 'role', 'operator_id', 'status'])
+        .where('id', '=', claims.sub)
+        .executeTakeFirst();
+      if (!user || user.status !== 'active') return null;
+      return {
+        id: user.id,
+        phone: user.phone,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        operatorId: user.operator_id,
+        status: user.status,
+      };
+    },
+    canTrackTrip: (tripId, authUser, ticketToken) =>
+      trackingService.canTrackTrip(tripId, authUser, ticketToken),
+    isDriverAssignedToTrip: (driverUserId, tripId) =>
+      trackingService.isDriverAssignedToTrip(driverUserId, tripId),
+    ingestLocation: (driverUser, input, viewerCount) =>
+      trackingService.ingestLocation(driverUser, input, viewerCount),
+    getLatestPosition: (tripId) => trackingService.getLatestPosition(tripId),
+    getLatestEta: (tripId) => trackingService.getLatestEta(tripId),
+  };
+  resolvedRealtime.setTrackingHandlers?.(socketTrackingHandlers);
+
   registerAuthRoutes(app, authService, {
     authenticate,
     secureCookies: env.NODE_ENV === 'production',
@@ -289,6 +353,11 @@ export function buildAppWithRuntime({
     authenticate,
     vapidPublicKey: env.VAPID_PUBLIC_KEY,
   });
+  registerTrackingRoutes(app, {
+    trackingService,
+    authenticate,
+    requireRoles,
+  });
 
   return {
     app,
@@ -296,6 +365,8 @@ export function buildAppWithRuntime({
     paymentsService,
     refundsService,
     notificationsService,
+    trackingService,
+    socketTrackingHandlers,
     realtime: resolvedRealtime,
   };
 }

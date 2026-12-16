@@ -331,6 +331,19 @@ export interface NotificationsTable {
   updated_at: ColumnType<Date, string | undefined, string | Date>;
 }
 
+export interface LocationSamplesTable {
+  id: Generated<string>;
+  trip_id: string;
+  operator_id: string;
+  lat: number;
+  lng: number;
+  speed_mps: number | null;
+  heading_deg: number | null;
+  accuracy_m: number | null;
+  recorded_at: Date;
+  created_at: ColumnType<Date, string | undefined, never>;
+}
+
 export interface Database {
   schema_migrations: {
     version: string;
@@ -360,6 +373,7 @@ export interface Database {
   qr_tokens: QrTokensTable;
   notification_preferences: NotificationPreferencesTable;
   notifications: NotificationsTable;
+  location_samples: LocationSamplesTable;
 }
 
 export interface DbConnection {

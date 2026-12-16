@@ -1,0 +1,198 @@
+import { AttributionControl, Map as MapLibreMap, Marker, Popup } from 'maplibre-gl';
+import 'maplibre-gl/dist/maplibre-gl.css';
+import { useEffect, useRef, useState } from 'react';
+
+export interface MapStopMarker {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+}
+
+export interface MapBusMarker {
+  id: string;
+  label: string;
+  lat: number;
+  lng: number;
+  heading?: number | null;
+}
+
+const DEFAULT_OPENFREEMAP_STYLE = 'https://tiles.openfreemap.org/styles/liberty';
+
+/**
+ * Isolated MapLibre GL JS + OpenFreeMap wrapper.
+ * All map code lives here so the tile/map library can be swapped cleanly.
+ * Bus markers move via marker.setLngLat(...) without recreating the map.
+ */
+export function MapView({
+  stops = [],
+  buses = [],
+  styleUrl = (import.meta.env?.VITE_MAP_TILE_STYLE_URL as string | undefined) ||
+    DEFAULT_OPENFREEMAP_STYLE,
+  height = '340px',
+  stale = false,
+  staleMessage = 'GPS signal delayed (> 60s). Showing last known position.',
+}: {
+  stops?: MapStopMarker[];
+  buses?: MapBusMarker[];
+  styleUrl?: string;
+  height?: string;
+  stale?: boolean;
+  staleMessage?: string;
+}) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<MapLibreMap | null>(null);
+  const busMarkersRef = useRef<Map<string, Marker>>(new Map());
+  const stopMarkersRef = useRef<Marker[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [mapError, setMapError] = useState<string | null>(null);
+
+  const initialCenter: [number, number] = buses[0]
+    ? [buses[0].lng, buses[0].lat]
+    : stops[0]
+      ? [stops[0].lng, stops[0].lat]
+      : [76.2673, 9.9312];
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !containerRef.current) return;
+
+    let map: MapLibreMap | null = null;
+    const markersMap = busMarkersRef.current;
+    try {
+      map = new MapLibreMap({
+        container: containerRef.current,
+        style: styleUrl,
+        center: initialCenter,
+        zoom: 11,
+        attributionControl: false,
+      });
+
+      map.addControl(
+        new AttributionControl({
+          compact: false,
+          customAttribution: 'OpenFreeMap © OpenMapTiles · © OpenStreetMap contributors',
+        }),
+      );
+
+      map.on('load', () => {
+        setLoading(false);
+        if (map && stops.length >= 2) {
+          map.addSource('route-line', {
+            type: 'geojson',
+            data: {
+              type: 'Feature',
+              properties: {},
+              geometry: {
+                type: 'LineString',
+                coordinates: stops.map((s) => [s.lng, s.lat]),
+              },
+            },
+          });
+          map.addLayer({
+            id: 'route-line-layer',
+            type: 'line',
+            source: 'route-line',
+            paint: {
+              'line-color': '#0f766e',
+              'line-width': 4,
+              'line-opacity': 0.8,
+            },
+          });
+        }
+      });
+
+      map.on('error', () => {
+        setLoading(false);
+      });
+
+      mapRef.current = map;
+    } catch (err) {
+      setLoading(false);
+      setMapError(err instanceof Error ? err.message : 'Unable to initialize MapLibre view');
+    }
+
+    return () => {
+      for (const m of markersMap.values()) m.remove();
+      markersMap.clear();
+      for (const s of stopMarkersRef.current) s.remove();
+      stopMarkersRef.current = [];
+      map?.remove();
+      mapRef.current = null;
+    };
+    // Initialize map instance once per container/styleUrl
+  }, [styleUrl]);
+
+  // Sync static stop pins
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    for (const old of stopMarkersRef.current) old.remove();
+    stopMarkersRef.current = stops.map((stop) =>
+      new Marker({ color: '#475569' })
+        .setLngLat([stop.lng, stop.lat])
+        .setPopup(new Popup({ offset: 16 }).setText(stop.name))
+        .addTo(map),
+    );
+  }, [stops]);
+
+  // Move or create live bus markers in-place without reloading map
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const seenIds = new Set<string>();
+    for (const bus of buses) {
+      seenIds.add(bus.id);
+      const existing = busMarkersRef.current.get(bus.id);
+      if (existing) {
+        existing.setLngLat([bus.lng, bus.lat]);
+      } else {
+        const marker = new Marker({ color: '#dc2626' })
+          .setLngLat([bus.lng, bus.lat])
+          .setPopup(new Popup({ offset: 18 }).setText(bus.label))
+          .addTo(map);
+        busMarkersRef.current.set(bus.id, marker);
+      }
+    }
+
+    for (const [id, marker] of busMarkersRef.current.entries()) {
+      if (!seenIds.has(id)) {
+        marker.remove();
+        busMarkersRef.current.delete(id);
+      }
+    }
+  }, [buses]);
+
+  return (
+    <div>
+      {stale && (
+        <div className="alert alert-error" style={{ marginBottom: '0.5rem' }}>
+          {staleMessage}
+        </div>
+      )}
+      {mapError && (
+        <div className="alert alert-error" style={{ marginBottom: '0.5rem' }}>
+          Map fallback notice: {mapError}
+        </div>
+      )}
+      {loading && !mapError && <div className="muted">Loading map tiles...</div>}
+      <div
+        ref={containerRef}
+        style={{
+          width: '100%',
+          height,
+          borderRadius: '8px',
+          overflow: 'hidden',
+          border: '1px solid #cbd5e1',
+          background: '#f1f5f9',
+        }}
+        aria-label="Live bus map"
+      />
+      <div className="muted" style={{ fontSize: '0.75rem', marginTop: '0.25rem' }}>
+        Map tiles: OpenFreeMap © OpenMapTiles · © OpenStreetMap contributors
+      </div>
+    </div>
+  );
+}

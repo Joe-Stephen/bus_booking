@@ -1,11 +1,13 @@
 import { APP_TIMEZONE, formatPaiseToInr } from '@bus-booking/shared';
 import { useEffect, useState, type FormEvent } from 'react';
 import { apiRequest } from './api';
+import { DriverPage } from './pages/DriverPage';
 import { MyBookingsPage } from './pages/MyBookingsPage';
 import { OperatorDashboard } from './pages/OperatorDashboard';
 import { QrBookingPage } from './pages/QrBookingPage';
 import { RecurringGroupPage } from './pages/RecurringGroupPage';
 import { TicketPage } from './pages/TicketPage';
+import { TrackingPage } from './pages/TrackingPage';
 import { TripBookingPage } from './pages/TripBookingPage';
 
 interface PublicTripSummary {
@@ -64,8 +66,13 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
   const tripMatch = /^\/trips\/([^/]+)$/.exec(path);
   const bookingMatch = /^\/bookings\/([^/]+)$/.exec(path);
   const groupMatch = /^\/booking-groups\/([^/]+)$/.exec(path);
+  const trackMatch = /^\/track\/([^/?]+)$/.exec(path.split('?')[0] ?? path);
   const qrMatch = /^\/q\/([^/]+)$/.exec(path);
   const ticketMatch = /^\/t\/([^/]+)$/.exec(path);
+  const trackTicketToken =
+    typeof window !== 'undefined'
+      ? (new URLSearchParams(window.location.search).get('ticketToken') ?? undefined)
+      : undefined;
 
   return (
     <main className="app-shell">
@@ -96,13 +103,24 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
           >
             Operator Portal
           </button>
+          <button
+            type="button"
+            className={`btn btn-small ${path.startsWith('/driver') ? '' : 'btn-secondary'}`}
+            onClick={() => navigate('/driver')}
+          >
+            Driver
+          </button>
         </nav>
       </header>
 
       {path.startsWith('/operator') ? (
         <OperatorDashboard />
+      ) : path.startsWith('/driver') ? (
+        <DriverPage />
       ) : path === '/my-bookings' ? (
         <MyBookingsPage onNavigate={navigate} />
+      ) : trackMatch?.[1] ? (
+        <TrackingPage tripId={trackMatch[1]} ticketToken={trackTicketToken} />
       ) : tripMatch?.[1] ? (
         <TripBookingPage tripId={tripMatch[1]} onNavigate={navigate} />
       ) : bookingMatch?.[1] ? (
