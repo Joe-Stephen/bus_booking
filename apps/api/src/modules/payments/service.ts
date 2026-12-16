@@ -8,6 +8,7 @@ import {
   verifyRazorpayWebhookSignature,
   type RazorpayClient,
   type RazorpayPaymentEntity,
+  type RazorpayRefundEntity,
 } from '../../lib/razorpay.js';
 import type { RealtimeBroadcaster } from '../../realtime/socket.js';
 import type { AuditService } from '../audit/service.js';
@@ -17,6 +18,9 @@ interface WebhookPayloadShape {
   payload?: {
     payment?: {
       entity?: RazorpayPaymentEntity;
+    };
+    refund?: {
+      entity?: RazorpayRefundEntity;
     };
     order?: {
       entity?: { id?: string };
@@ -81,6 +85,7 @@ export class PaymentsService {
     const eventId = eventIdHeader?.trim() || createHash('sha256').update(rawBody).digest('hex');
 
     let paymentEntity = parsed.payload?.payment?.entity;
+    const refundEntity = parsed.payload?.refund?.entity;
 
     // If captured webhook omits fee breakdown and credentials exist, fetch full payment details outside DB lock
     if (
@@ -147,6 +152,12 @@ export class PaymentsService {
         const res = await this.applyFailedPaymentInTrx(trx, paymentEntity, now);
         webhookStatus = res.webhookStatus;
         seatUpdates.push(...res.seatUpdates);
+      } else if (
+        (eventType === 'refund.processed' || eventType === 'refund.failed') &&
+        refundEntity
+      ) {
+        const res = await this.applyRefundWebhookInTrx(trx, eventType, refundEntity, now);
+        webhookStatus = res.webhookStatus;
       }
 
       await trx
@@ -547,6 +558,108 @@ export class PaymentsService {
       .execute();
 
     return { webhookStatus: 'processed', seatUpdates };
+  }
+
+  async applyRefundWebhookInTrx(
+    trx: Transaction<Database>,
+    eventType: 'refund.processed' | 'refund.failed',
+    entity: RazorpayRefundEntity,
+    now: Date,
+  ): Promise<{ webhookStatus: 'processed' | 'ignored' }> {
+    let refund = await trx
+      .selectFrom('refunds')
+      .selectAll()
+      .where('razorpay_refund_id', '=', entity.id)
+      .forUpdate()
+      .executeTakeFirst();
+
+    if (!refund && entity.receipt) {
+      refund = await trx
+        .selectFrom('refunds')
+        .selectAll()
+        .where('id', '=', entity.receipt)
+        .forUpdate()
+        .executeTakeFirst();
+    }
+
+    if (!refund) {
+      return { webhookStatus: 'ignored' };
+    }
+
+    if (eventType === 'refund.processed') {
+      if (refund.status === 'processed' && refund.razorpay_refund_id === entity.id) {
+        return { webhookStatus: 'processed' };
+      }
+
+      await trx
+        .updateTable('refunds')
+        .set({
+          razorpay_refund_id: entity.id,
+          status: 'processed',
+          last_error: null,
+          updated_at: now,
+        })
+        .where('id', '=', refund.id)
+        .execute();
+
+      const payment = await trx
+        .selectFrom('payments')
+        .select(['id', 'amount_paise'])
+        .where('id', '=', refund.payment_id)
+        .forUpdate()
+        .executeTakeFirst();
+
+      if (payment) {
+        const sumRow = await trx
+          .selectFrom('refunds')
+          .select((eb) => eb.fn.sum<string>('amount_paise').as('total_refunded'))
+          .where('payment_id', '=', payment.id)
+          .where('status', '=', 'processed')
+          .executeTakeFirstOrThrow();
+
+        const totalRefunded = Number(sumRow.total_refunded ?? 0);
+        if (totalRefunded > 0) {
+          const nextStatus =
+            totalRefunded >= Number(payment.amount_paise) ? 'refunded_full' : 'refunded_partial';
+          await trx
+            .updateTable('payments')
+            .set({ status: nextStatus, updated_at: now })
+            .where('id', '=', payment.id)
+            .execute();
+        }
+      }
+
+      return { webhookStatus: 'processed' };
+    }
+
+    // refund.failed
+    if (refund.status === 'processed') {
+      return { webhookStatus: 'processed' };
+    }
+
+    await trx
+      .updateTable('refunds')
+      .set({
+        razorpay_refund_id: entity.id,
+        status: 'failed',
+        last_error: 'Razorpay reported refund.failed webhook',
+        updated_at: now,
+      })
+      .where('id', '=', refund.id)
+      .execute();
+
+    await this.audit.record(
+      {
+        actorUserId: null,
+        action: 'refund.webhook_failed',
+        entity: 'refund',
+        entityId: refund.id,
+        meta: { razorpayRefundId: entity.id, paymentId: entity.payment_id },
+      },
+      trx,
+    );
+
+    return { webhookStatus: 'processed' };
   }
 
   async expireExpiredHolds(now: Date = this.nowFn()): Promise<{ expiredCount: number }> {

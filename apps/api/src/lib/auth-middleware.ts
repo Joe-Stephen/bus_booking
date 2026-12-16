@@ -1,5 +1,5 @@
 import type { AuthUser, UserRole } from '@bus-booking/shared';
-import type { FastifyRequest, preHandlerHookHandler } from 'fastify';
+import type { FastifyReply, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import type { Kysely } from 'kysely';
 import type { Database } from '../db/database.js';
 import { verifyAccessToken } from './crypto.js';
@@ -11,8 +11,10 @@ declare module 'fastify' {
   }
 }
 
+export type AsyncPreHandler = (request: FastifyRequest, reply: FastifyReply) => Promise<void>;
+
 export function createAuthGuards(db: Kysely<Database>, jwtSecret: string) {
-  const authenticate: preHandlerHookHandler = async (request) => {
+  const authenticate: AsyncPreHandler = async (request) => {
     const authHeader = request.headers.authorization;
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
       throw new AppError(401, 'UNAUTHORIZED', 'Authentication required');

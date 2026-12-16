@@ -53,7 +53,7 @@ Conventions: UUID primary keys, `created_at`/`updated_at` `timestamptz`, money a
 - `bookings` (id, group_id, operator_id, trip_id, boarding_stop_id, alighting_stop_id, passenger_name, passenger_phone, seats_count, amount_paise, status, hold_expires_at, refund_policy_snapshot JSONB, ticket_code, ticket_token)
   - status: `held` → `pending_payment` → `confirmed` → (`completed` | `cancelled` | `no_show`) ; or `expired` / `failed`
 - `payments` (id, group_id, razorpay_order_id, razorpay_payment_id UNIQUE NULL, amount_paise, status [`created`|`captured`|`failed`|`refunded_partial`|`refunded_full`], method, raw JSONB)
-- `refunds` (id, booking_id, payment_id, razorpay_refund_id, amount_paise, percent_applied, reason, status [`pending`|`processed`|`failed`], created_at)
+- `refunds` (id, booking_id UNIQUE, payment_id, razorpay_refund_id UNIQUE NULL, amount_paise, percent_applied, reason, status [`pending`|`processed`|`failed`], attempts, last_error, idempotency_key, created_at, updated_at)
 - `refund_policies` (id, operator_id, name, rules JSONB) — e.g. `[{"min_hours_before": 24, "refund_percent": 90}, {"min_hours_before": 6, "refund_percent": 50}, {"min_hours_before": 0, "refund_percent": 0}]`
 - `webhook_events` (id, provider, event_id UNIQUE, payload JSONB, received_at, processed_at, status)
 
@@ -113,7 +113,7 @@ Key indexes: `trips (operator_id, service_date, route_id)`, `trips (departs_at)`
 1. Authorized user requests cancel on a booking.
 2. Server loads the booking's `refund_policy_snapshot`, computes `hours_before = departs_at - now`, picks the matching rule, computes `refund_paise` (integer math, defined rounding).
 3. Transaction: booking → `cancelled`, seats returned, `refunds` row `pending`, ledger entries (refund; reversal of commission proportionally).
-4. Call Razorpay Refunds API; update status from the API response and the `refund.processed` webhook.
+4. Call Razorpay Refunds API outside DB lock (with `retry-failed-refunds` job on transient failures); update status from API response and `refund.processed` / `refund.failed` webhooks.
 5. Notify the user. Refunds already included in a paid-out payout are netted against the next payout.
 
 - Gateway fee bearer: configurable per operator via `gateway_fee_bearer` (default: `platform`). On refunds, non-refundable gateway fee handling follows `gateway_fee_bearer`.
@@ -154,7 +154,7 @@ Public / customer:
 
 - `GET /trips` (`?from=&to=&date=&page=&limit=`), `GET /trips/:id` (returns ordered stops and stop-to-stop fare pairs)
 - `POST /bookings` (single), `POST /bookings/recurring`
-- `POST /bookings/:id/cancel`, `GET /bookings/:id`, `POST /bookings/:id/sync-payment`, `GET /me/bookings`
+- `POST /bookings/:id/cancel` (whole-booking cancel; owner, `ticket_token` holder, or operator_admin), `GET /bookings/:id/refund-preview`, `GET /bookings/:id`, `POST /bookings/:id/sync-payment`, `GET /me/bookings`
 - `GET /q/:qrToken` (resolve QR), `GET /t/:ticketToken` (ticket view)
 - `POST /devices` (register push token)
 

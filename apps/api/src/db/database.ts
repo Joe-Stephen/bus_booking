@@ -9,6 +9,7 @@ import type {
   PaymentStatus,
   PayoutFrequency,
   RefundRule,
+  RefundStatus,
   RouteStatus,
   ScheduleStatus,
   TripStatus,
@@ -267,6 +268,22 @@ export interface LedgerEntriesTable {
   created_at: ColumnType<Date, string | undefined, never>;
 }
 
+export interface RefundsTable {
+  id: Generated<string>;
+  booking_id: string;
+  payment_id: string;
+  razorpay_refund_id: string | null;
+  amount_paise: string;
+  percent_applied: number;
+  reason: string;
+  status: RefundStatus;
+  attempts: Generated<number>;
+  last_error: string | null;
+  idempotency_key: string | null;
+  created_at: ColumnType<Date, string | undefined, never>;
+  updated_at: ColumnType<Date, string | undefined, string | Date>;
+}
+
 export interface Database {
   schema_migrations: {
     version: string;
@@ -292,6 +309,7 @@ export interface Database {
   payments: PaymentsTable;
   webhook_events: WebhookEventsTable;
   ledger_entries: LedgerEntriesTable;
+  refunds: RefundsTable;
 }
 
 export interface DbConnection {
