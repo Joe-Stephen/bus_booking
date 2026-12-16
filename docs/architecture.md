@@ -153,7 +153,7 @@ Auth: `POST /auth/otp/request`, `POST /auth/otp/verify`, `POST /auth/login` (sta
 Public / customer:
 
 - `GET /trips` (`?from=&to=&date=&page=&limit=`), `GET /trips/:id` (returns ordered stops and stop-to-stop fare pairs)
-- `POST /bookings` (single), `POST /bookings/recurring`
+- `POST /bookings` (single), `POST /bookings/recurring/preview`, `POST /bookings/recurring`, `GET /booking-groups/:id`, `POST /booking-groups/:id/sync-payment`
 - `POST /bookings/:id/cancel` (whole-booking cancel; owner, `ticket_token` holder, or operator_admin), `GET /bookings/:id/refund-preview`, `GET /bookings/:id`, `POST /bookings/:id/sync-payment`, `GET /me/bookings`
 - `GET /q/:qrToken` (resolve QR), `GET /t/:ticketToken` (ticket view)
 - `POST /devices` (register push token / Web Push subscription), `GET /notifications/vapid-public-key`, `GET /me/notification-preferences`, `PUT /me/notification-preferences`, `GET /me/notifications`

@@ -4,6 +4,7 @@ import { apiRequest } from './api';
 import { MyBookingsPage } from './pages/MyBookingsPage';
 import { OperatorDashboard } from './pages/OperatorDashboard';
 import { QrBookingPage } from './pages/QrBookingPage';
+import { RecurringGroupPage } from './pages/RecurringGroupPage';
 import { TicketPage } from './pages/TicketPage';
 import { TripBookingPage } from './pages/TripBookingPage';
 
@@ -62,6 +63,7 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
 
   const tripMatch = /^\/trips\/([^/]+)$/.exec(path);
   const bookingMatch = /^\/bookings\/([^/]+)$/.exec(path);
+  const groupMatch = /^\/booking-groups\/([^/]+)$/.exec(path);
   const qrMatch = /^\/q\/([^/]+)$/.exec(path);
   const ticketMatch = /^\/t\/([^/]+)$/.exec(path);
 
@@ -105,6 +107,8 @@ export function App({ initialPath }: { initialPath?: string } = {}) {
         <TripBookingPage tripId={tripMatch[1]} onNavigate={navigate} />
       ) : bookingMatch?.[1] ? (
         <TripBookingPage initialBookingId={bookingMatch[1]} onNavigate={navigate} />
+      ) : groupMatch?.[1] ? (
+        <RecurringGroupPage groupId={groupMatch[1]} onNavigate={navigate} />
       ) : qrMatch?.[1] ? (
         <QrBookingPage qrToken={decodeURIComponent(qrMatch[1])} onNavigate={navigate} />
       ) : ticketMatch?.[1] ? (

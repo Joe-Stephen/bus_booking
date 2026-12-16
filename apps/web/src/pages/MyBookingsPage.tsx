@@ -4,6 +4,7 @@ import { apiRequest, getAccessToken, setAccessToken } from '../api';
 
 interface MyBookingItem {
   id: string;
+  groupId: string;
   tripId: string;
   operatorName: string;
   routeName: string;
@@ -153,13 +154,29 @@ export function MyBookingsPage({ onNavigate }: { onNavigate: (path: string) => v
               <div>
                 <strong>{formatPaiseToInr(b.amountPaise)}</strong> ({b.status})
               </div>
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                onClick={() => onNavigate(`/bookings/${b.id}`)}
+              <div
+                style={{
+                  display: 'flex',
+                  gap: '0.4rem',
+                  justifyContent: 'flex-end',
+                  flexWrap: 'wrap',
+                }}
               >
-                {b.status === 'pending_payment' ? 'Resume Payment' : 'View Ticket'}
-              </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => onNavigate(`/bookings/${b.id}`)}
+                >
+                  {b.status === 'pending_payment' ? 'Resume Payment' : 'View Ticket'}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-small"
+                  onClick={() => onNavigate(`/booking-groups/${b.groupId}`)}
+                >
+                  Group / Pass
+                </button>
+              </div>
             </div>
           </div>
         ))}
