@@ -7,10 +7,12 @@ import { formatDateShort, formatInrIndian, formatTime12h, t } from '../i18n';
 import {
   Badge,
   Banner,
+  BusLiveryEmblem,
   Button,
   Card,
   EmptyState,
   ErrorState,
+  LiveSeatPill,
   OTPInput,
   PhoneField,
   PriceBreakdown,
@@ -52,6 +54,8 @@ export function QrBookingPage({
 }) {
   const [data, setData] = useState<QrResolution | null>(null);
   const [loading, setLoading] = useState(true);
+  const [selectedDate, setSelectedDate] = useState('');
+  const [showAllDates, setShowAllDates] = useState(false);
   const [selectedTripId, setSelectedTripId] = useState('');
   const [boardingStopId, setBoardingStopId] = useState('');
   const [alightingStopId, setAlightingStopId] = useState('');
@@ -96,6 +100,7 @@ export function QrBookingPage({
         setData(res);
         const firstTrip = res.trips[0];
         if (firstTrip) {
+          setSelectedDate(firstTrip.serviceDate);
           setSelectedTripId(firstTrip.id);
           const firstStop = firstTrip.stops[0];
           const lastStop = firstTrip.stops[firstTrip.stops.length - 1];
@@ -113,8 +118,24 @@ export function QrBookingPage({
     loadQrData();
   }, [loadQrData]);
 
+  const uniqueDates = useMemo(() => {
+    if (!data) return [];
+    return Array.from(new Set(data.trips.map((tr) => tr.serviceDate)));
+  }, [data]);
+
+  const visibleDates = useMemo(
+    () => (showAllDates ? uniqueDates : uniqueDates.slice(0, 5)),
+    [uniqueDates, showAllDates],
+  );
+
+  const tripsForSelectedDate = useMemo(() => {
+    if (!data) return [];
+    const activeDate = selectedDate || uniqueDates[0] || '';
+    return data.trips.filter((tr) => tr.serviceDate === activeDate);
+  }, [data, selectedDate, uniqueDates]);
+
   const selectedTrip = useMemo(
-    () => data?.trips.find((t) => t.id === selectedTripId) ?? null,
+    () => data?.trips.find((tr) => tr.id === selectedTripId) ?? null,
     [data, selectedTripId],
   );
 
@@ -136,6 +157,14 @@ export function QrBookingPage({
       setAlightingStopId(trip.stops[trip.stops.length - 1]!.stopId);
     }
     setSeatsCount((prev) => Math.max(1, Math.min(prev, Math.max(1, trip.seatsAvailable))));
+  }
+
+  function handleSelectDate(nextDate: string) {
+    setSelectedDate(nextDate);
+    const firstForDate = data?.trips.find((tr) => tr.serviceDate === nextDate);
+    if (firstForDate) {
+      handleSelectTrip(firstForDate);
+    }
   }
 
   function handleBoardingChange(nextStopId: string) {
@@ -237,12 +266,7 @@ export function QrBookingPage({
   }
 
   if (loading && !data) {
-    return (
-      <section>
-        <Skeleton variant="card" />
-        <Skeleton variant="card" />
-      </section>
-    );
+    return <Skeleton variant="trip-detail" />;
   }
 
   if (error && !data) {
@@ -265,7 +289,7 @@ export function QrBookingPage({
 
   return (
     <section className="ui-has-sticky-bar">
-      <Card>
+      <div className="ui-dispatch-board">
         <div
           style={{
             display: 'flex',
@@ -275,29 +299,35 @@ export function QrBookingPage({
             flexWrap: 'wrap',
           }}
         >
-          <div>
-            <div
-              className="ui-muted"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '6px',
-                fontWeight: 600,
-              }}
-            >
-              <QrCode size={16} aria-hidden="true" />
-              <span>
-                {data.targetType === 'bus' ? 'Bus Sticker Booking' : 'Route Stop Booking'}
-              </span>
-            </div>
-            <h2 style={{ margin: 'var(--space-1) 0 0 0', fontSize: 'var(--text-xl)' }}>
-              {t('qr.headerTitle', { operator: data.operatorName })}
-            </h2>
-            <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
-              No app install needed · Takes under 30 seconds
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)' }}>
+            <BusLiveryEmblem />
+            <div>
+              <div
+                className="ui-muted"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '6px',
+                  fontWeight: 600,
+                }}
+              >
+                <QrCode size={15} aria-hidden="true" />
+                <span>
+                  {data.targetType === 'bus' ? 'Bus Sticker Booking' : 'Route Stop Booking'}
+                </span>
+              </div>
+              <h2
+                style={{
+                  margin: '2px 0 0 0',
+                  fontSize: 'var(--text-xl)',
+                  color: 'var(--color-ink-board-text)',
+                }}
+              >
+                {t('qr.headerTitle', { operator: data.operatorName })}
+              </h2>
             </div>
           </div>
-          <Button variant="ghost" onClick={() => onNavigate('/')}>
+          <Button variant="secondary" onClick={() => onNavigate('/')}>
             {t('nav.search')}
           </Button>
         </div>
@@ -322,12 +352,12 @@ export function QrBookingPage({
             const done = currentStep > item.step;
             return (
               <li key={item.step}>
-                <Badge tone={done ? 'success' : active ? 'info' : 'neutral'}>{item.label}</Badge>
+                <Badge tone={done ? 'success' : active ? 'warning' : 'neutral'}>{item.label}</Badge>
               </li>
             );
           })}
         </ol>
-      </Card>
+      </div>
 
       {resumableTicketPath && (
         <Banner
@@ -360,12 +390,38 @@ export function QrBookingPage({
           <Card>
             <h3 style={{ marginTop: 0 }}>{t('qr.stepTrip')}</h3>
 
+            {uniqueDates.length > 1 && (
+              <div className="ui-field" style={{ marginBottom: 'var(--space-3)' }}>
+                <span className="ui-label">Travel date</span>
+                <div className="ui-row-actions">
+                  {visibleDates.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className={`ui-chip ${selectedDate === d ? 'ui-chip--active' : ''}`}
+                      onClick={() => handleSelectDate(d)}
+                    >
+                      {formatDateShort(d)}
+                    </button>
+                  ))}
+                  {uniqueDates.length > 5 && (
+                    <button
+                      type="button"
+                      className="ui-chip"
+                      onClick={() => setShowAllDates((v) => !v)}
+                    >
+                      {showAllDates ? 'Fewer dates' : `+${uniqueDates.length - 5} more dates`}
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
             <div className="ui-field">
-              <span className="ui-label">Available departures</span>
+              <span className="ui-label">Available departures ({tripsForSelectedDate.length})</span>
               <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
-                {data.trips.map((trip) => {
+                {tripsForSelectedDate.map((trip) => {
                   const selected = trip.id === selectedTripId;
-                  const lowSeats = trip.seatsAvailable > 0 && trip.seatsAvailable <= 4;
                   const soldOut = trip.seatsAvailable < 1;
                   return (
                     <button
@@ -381,6 +437,9 @@ export function QrBookingPage({
                         border: selected
                           ? '2px solid var(--color-primary)'
                           : '1px solid var(--color-border)',
+                        borderLeft: selected
+                          ? '5px solid var(--color-primary)'
+                          : '1px solid var(--color-border)',
                         background: selected ? 'var(--color-primary-soft)' : 'var(--color-surface)',
                         color: 'var(--color-text)',
                         cursor: 'pointer',
@@ -389,24 +448,30 @@ export function QrBookingPage({
                         alignItems: 'center',
                         gap: 'var(--space-3)',
                         flexWrap: 'wrap',
-                        minHeight: '56px',
+                        minHeight: '58px',
                       }}
                     >
                       <div>
-                        <div style={{ fontWeight: 700, fontSize: 'var(--text-base)' }}>
+                        <div
+                          className="ui-display ui-tabular"
+                          style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}
+                        >
                           {formatTime12h(trip.departsAt)} · {formatDateShort(trip.serviceDate)}
                         </div>
                         <div className="ui-muted">
-                          {trip.routeName} · {trip.busName}
+                          {trip.routeName} ({trip.busName})
                         </div>
                       </div>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                        <Badge tone={soldOut ? 'danger' : lowSeats ? 'warning' : 'info'}>
-                          {soldOut
-                            ? t('search.soldOut')
-                            : t('search.seatsLeft', { count: trip.seatsAvailable })}
-                        </Badge>
-                        <strong className="ui-tabular">
+                        <LiveSeatPill
+                          seatsAvailable={trip.seatsAvailable}
+                          label={
+                            soldOut
+                              ? t('search.soldOut')
+                              : t('search.seatsLeft', { count: trip.seatsAvailable })
+                          }
+                        />
+                        <strong className="ui-display ui-tabular">
                           {formatPaiseToInr(trip.baseFarePaise)}
                         </strong>
                       </div>
@@ -489,7 +554,7 @@ export function QrBookingPage({
                 style={{
                   padding: 'var(--space-3)',
                   borderRadius: 'var(--radius-md)',
-                  background: 'var(--color-surface-muted)',
+                  background: 'var(--color-surface-subtle)',
                   border: '1px solid var(--color-border)',
                 }}
               >
@@ -566,6 +631,7 @@ export function QrBookingPage({
             action={
               <Button
                 type="submit"
+                variant="accent"
                 fullWidth
                 loading={busy}
                 disabled={

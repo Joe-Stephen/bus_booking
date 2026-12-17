@@ -2,10 +2,10 @@
 
 ## Current
 
-- Phase: UI/UX Improvement Pass — In Progress (CP-UI1 Approved)
+- Phase: Visual Identity & Motion Pass (`ui-polish-playbook.md`) — Batch 1 (Foundation)
 - Branch: ui-foundation-and-api-reads
 - Last updated: 2026-12-17
-- Next action: Build design system foundation (/apps/web/src/ui + i18n) and ship Batches A-F with per-batch checks
+- Next action: Install Direction 1 deps (motion + self-hosted Malayalam+Latin fonts) and build Foundation + Dev Gallery
 
 ## Phase status
 
@@ -25,14 +25,14 @@
 
 ## Human checkpoints
 
-| ID     | Status (PENDING / APPROVED) | Notes                                                                                                                                                            |
-| ------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CP0    | APPROVED                    | User approved CP0 decisions on 2026-12-16; logged in docs/decisions.md                                                                                           |
-| CP1    | APPROVED                    | Approved by user on 2026-12-16                                                                                                                                   |
-| CP2    | APPROVED                    | Live Razorpay test-mode order verified (14/14 integration PASS); live webhook tunnel deferred until hosting                                                      |
-| CP3    | APPROVED                    | Approved by user on 2026-12-16: settle payouts only after all trip procedures complete; keep proportional commission reversal matching net retained trip income  |
-| CP4    | APPROVED                    | Approved by user on 2026-12-16; remaining hardware/staging checks accepted for pilot rollout per docs/runbooks/pilot-checklist.md                                |
-| CP-UI1 | APPROVED                    | Approved by user on 2026-12-17 (`proceed`): palette, `lucide-react`, `@playwright/test`, read-only `refundPolicy` on `GET /trips/:id` & `GET /operator/bookings` |
+| ID     | Status (PENDING / APPROVED) | Notes                                                                                                                                                                                   |
+| ------ | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CP0    | APPROVED                    | User approved CP0 decisions on 2026-12-16; logged in docs/decisions.md                                                                                                                  |
+| CP1    | APPROVED                    | Approved by user on 2026-12-16                                                                                                                                                          |
+| CP2    | APPROVED                    | Live Razorpay test-mode order verified (14/14 integration PASS); live webhook tunnel deferred until hosting                                                                             |
+| CP3    | APPROVED                    | Approved by user on 2026-12-16: settle payouts only after all trip procedures complete; keep proportional commission reversal matching net retained trip income                         |
+| CP4    | APPROVED                    | Approved by user on 2026-12-16; remaining hardware/staging checks accepted for pilot rollout per docs/runbooks/pilot-checklist.md                                                       |
+| CP-UI1 | APPROVED (Visual Pass)      | Approved Direction 1 ("Chalo Livery") + `motion` (lazy-loaded) + `@fontsource-variable/baloo-chettan-2` + `@fontsource-variable/noto-sans-malayalam` on 2026-12-17 |
 
 ## UNVERIFIED items (need human or environment)
 
@@ -67,3 +67,4 @@
 - 2026-12-16 — Received CP3 confirmation (settle payouts only after all trip procedures complete; keep proportional commission reversal) and completed Phase 10 hardening & release readiness (`0011_hardening_indexes`, security headers/CORS/Origin CSRF/booking+cancel rate limits, 100% route-by-role matrix, `IntegrityService` + CLI script + corrupted fixture test, `/ready` + `/admin/metrics` + alert webhook hook, `pg_dump`/`pg_restore` drill PASS, production Dockerfiles + Nginx, `EXPLAIN ANALYZE` & search/booking latency bench, WCAG AA/Malayalam CSS + MapLibre dynamic split (`117.99 KB` main gzip), `/terms`/`/privacy`/`/refund-policy` `TODO(human)` pages, fresh-DB E2E smoke test, full runbooks), merged to `main` (`phase-10-done`), stopped at CP4.
 - 2026-12-16 — CP4 approved by user. All phases (0–10) complete; ready for staging deployment and first-operator pilot checklist.
 - 2026-12-17 — Completed UI/UX Audit at 360x800, 390x844, 1280x800 + Lighthouse mobile audit (Home Perf 93, Trip Detail 88 / CLS 0.091, QR 89, Ticket 90 / CLS 0.077). Wrote docs/ui-audit.md and docs/plans/ui-improvement.md; stopped at CP-UI1.
+- 2026-12-17 — Ran Visual Identity & Motion pass pre-polish audit on `ui-foundation-and-api-reads` (`9b92e2f`, bundle `138.98 KB` gzip `index.js`, 42 unit tests + 4 E2E journeys PASS): captured 27 screenshots across 360x800, 390x844, 1280x800 and Lighthouse baseline (Home 100, Trip 80 / CLS 0.173 / LCP 3.8s, QR 100, Ticket 85 / CLS 0.097 / LCP 3.8s). Updated docs/ui-audit.md, authored 3 Kerala bus design directions + critique + recommendation in docs/ui-direction.md, and stopped at CP-UI1.

@@ -9,7 +9,6 @@ import {
   Card,
   EmptyState,
   ErrorState,
-  ListItem,
   OTPInput,
   PhoneField,
   Skeleton,
@@ -17,6 +16,7 @@ import {
   Tabs,
   TextField,
   Toast,
+  ToggleSwitch,
   toE164IndianPhone,
 } from '../ui';
 
@@ -236,75 +236,64 @@ export function MyBookingsPage({ onNavigate }: { onNavigate: (path: string) => v
           />
         ) : (
           visibleBookings.map((b) => (
-            <Card key={b.id} subtle>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  flexWrap: 'wrap',
-                  gap: 'var(--space-3)',
-                }}
-              >
-                <div style={{ minWidth: 0, flex: '1 1 220px' }}>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-2)',
-                      flexWrap: 'wrap',
-                      marginBottom: 'var(--space-1)',
-                    }}
-                  >
-                    <StatusChip status={b.status} label={plainBookingStatus(b.status)} />
-                    <span className="ui-muted">
-                      <Calendar size={14} aria-hidden="true" style={{ verticalAlign: 'middle' }} />{' '}
-                      {formatDateShort(b.serviceDate)}
-                    </span>
-                  </div>
-                  <div style={{ fontWeight: 700 }}>
-                    {b.boardingStopName} → {b.alightingStopName}
-                  </div>
-                  <div className="ui-muted">
-                    {b.operatorName} · {b.routeName} · {b.seatsCount} seat(s) · Code{' '}
-                    <strong>{b.ticketCode}</strong>
-                  </div>
-                </div>
-
+            <article
+              key={b.id}
+              className={`ui-trip-strip ${b.status === 'cancelled' || b.status === 'expired' || b.status === 'failed' ? 'ui-trip-strip--soldout' : ''}`}
+            >
+              <div className="ui-trip-strip-main">
                 <div
                   style={{
                     display: 'flex',
-                    flexDirection: 'column',
-                    alignItems: 'flex-end',
+                    alignItems: 'center',
                     gap: 'var(--space-2)',
+                    flexWrap: 'wrap',
+                    marginBottom: 'var(--space-1)',
                   }}
                 >
-                  <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700 }}>
-                    {formatInrIndian(b.amountPaise)}
-                  </div>
-                  <div className="ui-row-actions">
-                    {b.status === 'confirmed' && (
-                      <Button variant="secondary" onClick={() => onNavigate(`/track/${b.tripId}`)}>
-                        <MapPin size={16} aria-hidden="true" />
-                        <span>{t('ticket.trackBus')}</span>
-                      </Button>
-                    )}
-                    <Button onClick={() => onNavigate(`/bookings/${b.id}`)}>
-                      <Ticket size={16} aria-hidden="true" />
-                      <span>
-                        {b.status === 'pending_payment' ? t('booking.retryPayment') : 'View ticket'}
-                      </span>
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      onClick={() => onNavigate(`/booking-groups/${b.groupId}`)}
-                    >
-                      Pass details
-                    </Button>
-                  </div>
+                  <StatusChip status={b.status} label={plainBookingStatus(b.status)} />
+                  <span className="ui-muted">
+                    <Calendar size={14} aria-hidden="true" style={{ verticalAlign: 'middle' }} />{' '}
+                    {formatDateShort(b.serviceDate)}
+                  </span>
+                </div>
+                <div style={{ fontWeight: 700 }}>
+                  {b.boardingStopName} → {b.alightingStopName}
+                </div>
+                <div className="ui-muted">
+                  {b.operatorName} ({b.routeName}) · {b.seatsCount} seat(s) · Code{' '}
+                  <strong className="ui-tabular">{b.ticketCode}</strong>
                 </div>
               </div>
-            </Card>
+
+              <div className="ui-trip-strip-aside">
+                <div
+                  className="ui-display ui-tabular"
+                  style={{ fontSize: 'var(--text-lg)', fontWeight: 700 }}
+                >
+                  {formatInrIndian(b.amountPaise)}
+                </div>
+                <div className="ui-row-actions">
+                  {b.status === 'confirmed' && (
+                    <Button variant="secondary" onClick={() => onNavigate(`/track/${b.tripId}`)}>
+                      <MapPin size={16} aria-hidden="true" />
+                      <span>{t('ticket.trackBus')}</span>
+                    </Button>
+                  )}
+                  <Button onClick={() => onNavigate(`/bookings/${b.id}`)}>
+                    <Ticket size={16} aria-hidden="true" />
+                    <span>
+                      {b.status === 'pending_payment' ? t('booking.retryPayment') : 'View ticket'}
+                    </span>
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    onClick={() => onNavigate(`/booking-groups/${b.groupId}`)}
+                  >
+                    Pass details
+                  </Button>
+                </div>
+              </div>
+            </article>
           ))
         )}
       </Card>
@@ -333,30 +322,21 @@ export function MyBookingsPage({ onNavigate }: { onNavigate: (path: string) => v
             }}
           >
             <div className="ui-grid-form">
-              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                <input
-                  type="checkbox"
-                  checked={prefs.pushEnabled}
-                  onChange={(e) => setPrefs({ ...prefs, pushEnabled: e.target.checked })}
-                />
-                <span>Push alerts (reminders, delays & refunds)</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                <input
-                  type="checkbox"
-                  checked={prefs.smsEnabled}
-                  onChange={(e) => setPrefs({ ...prefs, smsEnabled: e.target.checked })}
-                />
-                <span>SMS confirmation alerts</span>
-              </label>
-              <label style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                <input
-                  type="checkbox"
-                  checked={prefs.emailEnabled}
-                  onChange={(e) => setPrefs({ ...prefs, emailEnabled: e.target.checked })}
-                />
-                <span>Email alerts</span>
-              </label>
+              <ToggleSwitch
+                label="Push alerts (reminders, delays & refunds)"
+                checked={prefs.pushEnabled}
+                onChange={(checked) => setPrefs({ ...prefs, pushEnabled: checked })}
+              />
+              <ToggleSwitch
+                label="SMS confirmation alerts"
+                checked={prefs.smsEnabled}
+                onChange={(checked) => setPrefs({ ...prefs, smsEnabled: checked })}
+              />
+              <ToggleSwitch
+                label="Email alerts"
+                checked={prefs.emailEnabled}
+                onChange={(checked) => setPrefs({ ...prefs, emailEnabled: checked })}
+              />
               <TextField
                 label="Email address (optional)"
                 type="email"
@@ -372,17 +352,18 @@ export function MyBookingsPage({ onNavigate }: { onNavigate: (path: string) => v
         </Card>
       )}
 
-      <ListItem
-        title={
-          <span
-            className="ui-muted"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          >
-            <ShieldCheck size={16} aria-hidden="true" />
-            <span>{t('booking.trustFooter')}</span>
-          </span>
-        }
-      />
+      <div
+        className="ui-muted"
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 6,
+          padding: 'var(--space-2) 0',
+        }}
+      >
+        <ShieldCheck size={16} aria-hidden="true" />
+        <span>{t('booking.trustFooter')}</span>
+      </div>
     </section>
   );
 }

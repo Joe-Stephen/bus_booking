@@ -1,13 +1,5 @@
 import type { AuthUser, RefundRule } from '@bus-booking/shared';
-import {
-  ArrowLeft,
-  Calendar,
-  Clock,
-  MapPin,
-  RefreshCw,
-  ShieldCheck,
-  Smartphone,
-} from 'lucide-react';
+import { ArrowLeft, Calendar, Clock, MapPin, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import { apiRequest, getAccessToken, setAccessToken } from '../api';
@@ -16,6 +8,7 @@ import { RefundPolicyTable } from '../components/RefundPolicyTable';
 import { formatDateShort, formatInrIndian, formatTime12h, plainBookingStatus, t } from '../i18n';
 import { renderQrSvg } from '../lib/qr-svg';
 import {
+  AnimatedNumber,
   Badge,
   Banner,
   Button,
@@ -23,9 +16,12 @@ import {
   ConfirmDialog,
   ErrorState,
   ListItem,
+  LiveSeatPill,
   OTPInput,
+  PaymentWaitingCard,
   PhoneField,
   PriceBreakdown,
+  PrintedTicketCard,
   SelectField,
   Skeleton,
   StatusChip,
@@ -111,13 +107,6 @@ export function loadRazorpayCheckoutScript(): Promise<boolean> {
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
-}
-
-function formatCountdown(secondsTotal: number): string {
-  const s = Math.max(0, Math.floor(secondsTotal));
-  const m = Math.floor(s / 60);
-  const rem = s % 60;
-  return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
 export function TripBookingPage({
@@ -548,31 +537,15 @@ export function TripBookingPage({
 
           {activeBooking.status === 'pending_payment' && !isPendingTimedOut && (
             <div style={{ marginTop: 'var(--space-4)' }}>
-              <Banner
-                tone="warning"
-                title={t('booking.holdTimerNotice', { time: formatCountdown(holdRemSec) })}
-              >
-                <div>{t('booking.upiPrompt')}</div>
-                <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
-                  {t('booking.paymentPendingNotice')}
-                </div>
-              </Banner>
-              <div className="ui-row-actions">
-                <Button loading={busy} onClick={() => void openRazorpayCheckout(activeBooking)}>
-                  <Smartphone size={18} aria-hidden="true" />
-                  <span>
-                    {t('booking.payCta', { amount: formatInrIndian(activeBooking.amountPaise) })}
-                  </span>
-                </Button>
-                <Button
-                  variant="secondary"
-                  loading={busy}
-                  onClick={() => void syncBookingStatus(activeBooking.id)}
-                >
-                  <RefreshCw size={16} aria-hidden="true" />
-                  <span>{t('booking.syncPayment')}</span>
-                </Button>
-              </div>
+              <PaymentWaitingCard
+                holdSecondsRemaining={holdRemSec}
+                totalHoldSeconds={300}
+                step={1}
+                amountLabel={formatInrIndian(activeBooking.amountPaise)}
+                busy={busy}
+                onPayClick={() => void openRazorpayCheckout(activeBooking)}
+                onSyncClick={() => void syncBookingStatus(activeBooking.id)}
+              />
             </div>
           )}
 
@@ -609,72 +582,73 @@ export function TripBookingPage({
 
           {activeBooking.status === 'confirmed' && (
             <div style={{ marginTop: 'var(--space-4)' }}>
-              <div
-                style={{
-                  padding: 'var(--space-4)',
-                  borderRadius: 'var(--radius-md)',
-                  background: 'var(--color-success-bg)',
-                  border: '1px solid var(--color-success-border)',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  gap: 'var(--space-4)',
-                  flexWrap: 'wrap',
-                  marginBottom: 'var(--space-4)',
-                }}
-              >
-                <div>
-                  <div className="ui-muted">{t('ticket.conductorCode')}</div>
-                  <div
-                    style={{
-                      fontSize: 'var(--text-3xl)',
-                      fontWeight: 800,
-                      letterSpacing: '0.06em',
-                      color: 'var(--color-success)',
-                    }}
-                  >
-                    {activeBooking.ticketCode}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    background: 'var(--color-surface)',
-                    padding: 'var(--space-2)',
-                    borderRadius: 'var(--radius-sm)',
-                    border: '1px solid var(--color-border)',
-                  }}
-                  dangerouslySetInnerHTML={{ __html: qrSvg }}
-                />
-              </div>
-
-              <div className="ui-row-actions">
-                <Button onClick={() => onNavigate(`/track/${activeBooking.tripId}`)}>
-                  <MapPin size={18} aria-hidden="true" />
-                  <span>{t('ticket.trackBus')}</span>
-                </Button>
-                {refundPreview?.canCancel && (
-                  <Button
-                    variant="danger"
-                    disabled={busy}
-                    onClick={() => setConfirmCancelOpen(true)}
-                  >
-                    {t('ticket.cancelTicket')}
-                  </Button>
-                )}
-              </div>
-
-              {refundPreview?.canCancel && (
-                <p className="ui-muted" style={{ marginTop: 'var(--space-2)' }}>
-                  {t('ticket.cancelPreview', {
-                    amount: formatInrIndian(refundPreview.refundPaise),
-                    percent: refundPreview.percentApplied,
-                  })}
-                </p>
-              )}
-
-              <div style={{ marginTop: 'var(--space-3)' }}>
-                <PushPermissionPrompt />
-              </div>
+              <PrintedTicketCard
+                animateIssue
+                header={
+                  <>
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)',
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <strong>
+                        {activeBooking.boardingStopName} → {activeBooking.alightingStopName}
+                      </strong>
+                      <StatusChip
+                        status={activeBooking.status}
+                        label={plainBookingStatus(activeBooking.status)}
+                      />
+                    </div>
+                    <div className="ui-muted" style={{ marginTop: 4 }}>
+                      {activeBooking.operatorName} ({activeBooking.routeName}) ·{' '}
+                      {formatDateShort(activeBooking.serviceDate)} ·{' '}
+                      {formatTime12h(activeBooking.departsAt)}
+                    </div>
+                  </>
+                }
+                stubCodeLabel={t('ticket.conductorCode')}
+                ticketCode={activeBooking.ticketCode}
+                qrSvgMarkup={qrSvg}
+                footer={
+                  <>
+                    <div className="ui-row-actions">
+                      <Button onClick={() => onNavigate(`/track/${activeBooking.tripId}`)}>
+                        <MapPin size={18} aria-hidden="true" />
+                        <span>{t('ticket.trackBus')}</span>
+                      </Button>
+                      {refundPreview?.canCancel && (
+                        <Button
+                          variant="danger"
+                          disabled={busy}
+                          onClick={() => setConfirmCancelOpen(true)}
+                        >
+                          {t('ticket.cancelTicket')}
+                        </Button>
+                      )}
+                    </div>
+                    {refundPreview?.canCancel && (
+                      <p
+                        className="ui-muted"
+                        style={{ marginTop: 'var(--space-2)', marginBottom: 0 }}
+                      >
+                        Cancel now for{' '}
+                        <strong>
+                          <AnimatedNumber
+                            value={refundPreview.refundPaise}
+                            formatter={(p) => formatInrIndian(Math.round(p))}
+                          />
+                        </strong>{' '}
+                        refund ({refundPreview.percentApplied}% back).
+                      </p>
+                    )}
+                    <PushPermissionPrompt />
+                  </>
+                }
+              />
             </div>
           )}
 
@@ -750,10 +724,7 @@ export function TripBookingPage({
     return error ? (
       <ErrorState message={error} onRetry={() => onNavigate('/')} />
     ) : (
-      <>
-        <Skeleton variant="card" />
-        <Skeleton variant="card" />
-      </>
+      <Skeleton variant="trip-detail" />
     );
   }
 
@@ -799,22 +770,13 @@ export function TripBookingPage({
               {trip.busName} · {formatDateShort(trip.serviceDate)} · {formatTime12h(trip.departsAt)}
             </div>
           </div>
-          <Badge
-            tone={
-              trip.seatsAvailable === 0
-                ? 'danger'
-                : trip.seatsAvailable <= 5
-                  ? 'warning'
-                  : 'success'
-            }
-          >
-            <span aria-live="polite">
-              {t('booking.liveSeatsLabel', {
-                available: trip.seatsAvailable,
-                total: trip.seatsTotal,
-              })}
-            </span>
-          </Badge>
+          <LiveSeatPill
+            seatsAvailable={trip.seatsAvailable}
+            label={t('booking.liveSeatsLabel', {
+              available: trip.seatsAvailable,
+              total: trip.seatsTotal,
+            })}
+          />
         </div>
 
         <div style={{ marginTop: 'var(--space-4)' }}>

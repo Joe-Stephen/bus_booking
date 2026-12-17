@@ -97,7 +97,7 @@ export const enMessages = {
   'recurring.summaryDates': '{available} of {total} selected dates available',
 
   // QR Booking
-  'qr.headerTitle': '{operator} · Quick Bus Booking',
+  'qr.headerTitle': '{operator} Quick Booking',
   'qr.stepTrip': '1. Trip & stops',
   'qr.stepDetails': '2. Your details',
   'qr.stepPay': '3. Pay',

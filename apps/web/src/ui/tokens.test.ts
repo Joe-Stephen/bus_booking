@@ -33,18 +33,21 @@ function contrastRatio(fg: string, bg: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-describe('Design System Tokens WCAG AA Contrast & i18n Formatting', () => {
+describe('Direction 1 (Chalo Livery) Tokens WCAG AA Contrast & i18n Formatting', () => {
   it('meets WCAG AA (>= 4.5:1) contrast on all text/background token pairs', () => {
     const pairs: Array<[string, string, string]> = [
-      ['primary-contrast on primary', '#FFFFFF', '#0B5CAD'],
-      ['text on surface', '#0F172A', '#FFFFFF'],
-      ['text on surface-alt', '#0F172A', '#F8FAFC'],
-      ['text-muted on surface', '#475569', '#FFFFFF'],
-      ['text-muted on surface-alt', '#475569', '#F8FAFC'],
-      ['success on success-bg', '#15803D', '#F0FDF4'],
-      ['warning on warning-bg', '#B45309', '#FFFBEB'],
-      ['danger on danger-bg', '#B91C1C', '#FEF2F2'],
-      ['info on info-bg', '#0369A1', '#F0F9FF'],
+      ['primary-contrast on primary', '#FFFFFF', '#0F5238'],
+      ['accent-ink on accent', '#111820', '#F59E0B'],
+      ['text on surface', '#111820', '#FFFFFF'],
+      ['text on bg', '#111820', '#F4F6F8'],
+      ['text-muted on surface', '#455464', '#FFFFFF'],
+      ['text-muted on bg', '#455464', '#F4F6F8'],
+      ['ink-board-text on ink-board', '#FFFFFF', '#111820'],
+      ['ink-board-muted on ink-board', '#CBD5E1', '#111820'],
+      ['success on success-bg', '#15803D', '#DCFCE7'],
+      ['warning on warning-bg', '#92400E', '#FEF3C7'],
+      ['danger on danger-bg', '#B91C1C', '#FEE2E2'],
+      ['info on info-bg', '#0C548A', '#E0F2FE'],
     ];
     for (const [label, fg, bg] of pairs) {
       expect(contrastRatio(fg, bg), `${label} failed AA 4.5:1`).toBeGreaterThanOrEqual(4.5);

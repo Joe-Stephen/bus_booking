@@ -7,11 +7,14 @@ import {
   Info,
   Minus,
   Plus,
+  Radio,
   RefreshCw,
   WifiOff,
   X,
 } from 'lucide-react';
 import {
+  Suspense,
+  lazy,
   useEffect,
   useId,
   useRef,
@@ -24,8 +27,26 @@ import {
 } from 'react';
 import { APP_TIMEZONE } from '@bus-booking/shared';
 import { formatDateShort, formatInrIndian, t } from '../i18n';
+import {
+  ConductorStampSvg,
+  EmptyStopScene,
+  ErrorBreakdownScene,
+  RoadBusLoader,
+} from './illustrations';
+import { triggerHaptic, useMotionMode } from './motion';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger';
+const LazyBottomSheetPanel = lazy(() => import('./motion-lazy'));
+
+export type ButtonVariant = 'primary' | 'accent' | 'secondary' | 'ghost' | 'danger';
+
+export function TopProgressBar({ active }: { active: boolean }) {
+  if (!active) return null;
+  return (
+    <div className="ui-top-progress" role="progressbar" aria-label="Loading page">
+      <div className="ui-top-progress-bar" />
+    </div>
+  );
+}
 
 export function Button({
   variant = 'primary',
@@ -47,10 +68,12 @@ export function Button({
     <button
       type={type}
       disabled={disabled || loading}
+      aria-busy={loading || undefined}
       className={`ui-btn ui-btn--${variant} ${sunlight ? 'ui-btn--sunlight' : ''} ${fullWidth ? 'ui-btn--full' : ''} ${className}`.trim()}
       {...rest}
     >
-      {loading ? t('common.loading') : children}
+      {loading && <span className="ui-btn-spinner" aria-hidden="true" />}
+      {children}
     </button>
   );
 }
@@ -91,19 +114,23 @@ export function Card({
   );
 }
 
-export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export type Tone = 'success' | 'warning' | 'danger' | 'info' | 'neutral' | 'live';
 
 export function Badge({
   tone = 'neutral',
   icon,
+  className = '',
   children,
 }: {
   tone?: Tone;
   icon?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   const defaultIcon =
-    tone === 'success' ? (
+    tone === 'live' ? (
+      <span className="ui-live-dot" aria-hidden="true" />
+    ) : tone === 'success' ? (
       <CheckCircle2 size={14} aria-hidden="true" />
     ) : tone === 'warning' ? (
       <AlertTriangle size={14} aria-hidden="true" />
@@ -114,7 +141,7 @@ export function Badge({
     ) : null;
 
   return (
-    <span className={`ui-badge ui-badge--${tone}`}>
+    <span className={`ui-badge ui-badge--${tone} ${className}`.trim()}>
       {icon ?? defaultIcon}
       <span>{children}</span>
     </span>
@@ -124,27 +151,57 @@ export function Badge({
 export function StatusChip({ status, label }: { status: string; label?: string }) {
   const normalized = status.toLowerCase();
   const tone: Tone =
-    normalized === 'confirmed' ||
-    normalized === 'paid' ||
-    normalized === 'active' ||
-    normalized === 'completed' ||
-    normalized === 'processed'
-      ? 'success'
-      : normalized === 'pending_payment' ||
-          normalized === 'pending' ||
-          normalized === 'draft' ||
-          normalized === 'approved' ||
-          normalized === 'partially_cancelled' ||
-          normalized === 'in_progress'
-        ? 'warning'
-        : normalized === 'cancelled' ||
-            normalized === 'failed' ||
-            normalized === 'expired' ||
-            normalized === 'suspended'
-          ? 'danger'
-          : 'info';
+    normalized === 'in_progress'
+      ? 'live'
+      : normalized === 'confirmed' ||
+          normalized === 'paid' ||
+          normalized === 'active' ||
+          normalized === 'completed' ||
+          normalized === 'processed'
+        ? 'success'
+        : normalized === 'pending_payment' ||
+            normalized === 'pending' ||
+            normalized === 'draft' ||
+            normalized === 'approved' ||
+            normalized === 'partially_cancelled'
+          ? 'warning'
+          : normalized === 'cancelled' ||
+              normalized === 'failed' ||
+              normalized === 'expired' ||
+              normalized === 'suspended'
+            ? 'danger'
+            : 'info';
 
-  return <Badge tone={tone}>{label ?? status.replace(/_/g, ' ')}</Badge>;
+  return (
+    <Badge
+      tone={tone}
+      icon={normalized === 'in_progress' ? <Radio size={13} aria-hidden="true" /> : undefined}
+    >
+      {label ?? status.replace(/_/g, ' ')}
+    </Badge>
+  );
+}
+
+export function LiveSeatPill({ seatsAvailable, label }: { seatsAvailable: number; label: string }) {
+  const prevRef = useRef(seatsAvailable);
+  const [pulseKey, setPulseKey] = useState(0);
+
+  useEffect(() => {
+    if (prevRef.current !== seatsAvailable) {
+      prevRef.current = seatsAvailable;
+      setPulseKey((k) => k + 1);
+    }
+  }, [seatsAvailable]);
+
+  const tone: Tone = seatsAvailable === 0 ? 'danger' : seatsAvailable <= 5 ? 'warning' : 'success';
+
+  return (
+    <Badge tone={tone} className={pulseKey > 0 ? 'ui-seat-pulse-once' : ''}>
+      <span key={pulseKey} className={pulseKey > 0 ? 'ui-seat-tick' : ''} aria-live="polite">
+        {label}
+      </span>
+    </Badge>
+  );
 }
 
 export function TextField({
@@ -490,15 +547,39 @@ export function Stepper({
   );
 }
 
+export function ToggleSwitch({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (next: boolean) => void;
+}) {
+  return (
+    <label className="ui-switch-row">
+      <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{label}</span>
+      <input
+        type="checkbox"
+        className="ui-switch-input"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+    </label>
+  );
+}
+
 export function Banner({
   tone = 'info',
   title,
   action,
+  className = '',
   children,
 }: {
-  tone?: Exclude<Tone, 'neutral'>;
+  tone?: Exclude<Tone, 'neutral' | 'live'>;
   title?: string;
   action?: ReactNode;
+  className?: string;
   children: ReactNode;
 }) {
   const icon =
@@ -513,7 +594,11 @@ export function Banner({
     );
 
   return (
-    <div className={`ui-banner ui-banner--${tone}`} role="status" aria-live="polite">
+    <div
+      className={`ui-banner ui-banner--${tone} ${className}`.trim()}
+      role="status"
+      aria-live="polite"
+    >
       {icon}
       <div style={{ flex: 1, minWidth: 0 }}>
         {title && <div style={{ fontWeight: 700, marginBottom: '2px' }}>{title}</div>}
@@ -527,26 +612,44 @@ export function Banner({
 export function Toast({
   message,
   tone = 'success',
+  autoDismissMs = 5000,
   onClose,
 }: {
   message: string | null;
-  tone?: Exclude<Tone, 'neutral'>;
+  tone?: Exclude<Tone, 'neutral' | 'live'>;
+  autoDismissMs?: number;
   onClose?: () => void;
 }) {
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (!message || !onClose || autoDismissMs <= 0 || paused) return undefined;
+    const timer = window.setTimeout(onClose, autoDismissMs);
+    return () => window.clearTimeout(timer);
+  }, [message, onClose, autoDismissMs, paused]);
+
   if (!message) return null;
   return (
-    <Banner
-      tone={tone}
-      action={
-        onClose ? (
-          <IconButton label={t('common.close')} onClick={onClose}>
-            <X size={16} aria-hidden="true" />
-          </IconButton>
-        ) : undefined
-      }
+    <div
+      className="ui-toast-enter"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      onFocus={() => setPaused(true)}
+      onBlur={() => setPaused(false)}
     >
-      {message}
-    </Banner>
+      <Banner
+        tone={tone}
+        action={
+          onClose ? (
+            <IconButton label={t('common.close')} onClick={onClose}>
+              <X size={16} aria-hidden="true" />
+            </IconButton>
+          ) : undefined
+        }
+      >
+        {message}
+      </Banner>
+    </div>
   );
 }
 
@@ -556,7 +659,7 @@ export function OfflineBanner() {
   );
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined') return undefined;
     const onOffline = () => setOffline(true);
     const onOnline = () => setOffline(false);
     window.addEventListener('offline', onOffline);
@@ -576,7 +679,11 @@ export function OfflineBanner() {
   );
 }
 
-export function Skeleton({ variant = 'card' }: { variant?: 'card' | 'line' | 'ticket' }) {
+export function Skeleton({
+  variant = 'card',
+}: {
+  variant?: 'card' | 'line' | 'ticket' | 'trip-detail';
+}) {
   if (variant === 'line') {
     return (
       <div
@@ -588,14 +695,45 @@ export function Skeleton({ variant = 'card' }: { variant?: 'card' | 'line' | 'ti
   if (variant === 'ticket') {
     return (
       <Card>
-        <div className="ui-skeleton" style={{ height: '1.5rem', width: '50%', marginBottom: 12 }} />
-        <div className="ui-skeleton" style={{ height: '1rem', width: '85%', marginBottom: 8 }} />
         <div
           className="ui-skeleton"
-          style={{ height: '140px', width: '140px', marginBottom: 12 }}
+          style={{ height: '1.75rem', width: '48%', marginBottom: 14 }}
         />
-        <div className="ui-skeleton" style={{ height: '48px', width: '100%' }} />
+        <div className="ui-skeleton" style={{ height: '1.1rem', width: '85%', marginBottom: 10 }} />
+        <div className="ui-skeleton" style={{ height: '1.1rem', width: '70%', marginBottom: 18 }} />
+        <div className="ui-skeleton" style={{ height: '156px', width: '100%', marginBottom: 16 }} />
+        <div className="ui-skeleton" style={{ height: '48px', width: '100%', marginBottom: 10 }} />
+        <div className="ui-skeleton" style={{ height: '48px', width: '65%' }} />
       </Card>
+    );
+  }
+  if (variant === 'trip-detail') {
+    return (
+      <>
+        <Card>
+          <div
+            className="ui-skeleton"
+            style={{ height: '48px', width: '140px', marginBottom: 14 }}
+          />
+          <div
+            className="ui-skeleton"
+            style={{ height: '1.6rem', width: '78%', marginBottom: 10 }}
+          />
+          <div className="ui-skeleton" style={{ height: '1rem', width: '55%', marginBottom: 16 }} />
+          <div className="ui-skeleton" style={{ height: '120px', width: '100%' }} />
+        </Card>
+        <Card subtle>
+          <div
+            className="ui-skeleton"
+            style={{ height: '1.2rem', width: '60%', marginBottom: 12 }}
+          />
+          <div className="ui-skeleton" style={{ height: '96px', width: '100%' }} />
+        </Card>
+        <Card>
+          <div className="ui-skeleton" style={{ height: '48px', width: '70%', marginBottom: 14 }} />
+          <div className="ui-skeleton" style={{ height: '240px', width: '100%' }} />
+        </Card>
+      </>
     );
   }
   return (
@@ -607,18 +745,284 @@ export function Skeleton({ variant = 'card' }: { variant?: 'card' | 'line' | 'ti
   );
 }
 
+export function CountdownRing({
+  remainingSeconds,
+  totalSeconds = 300,
+  label,
+}: {
+  remainingSeconds: number;
+  totalSeconds?: number;
+  label: string;
+}) {
+  const radius = 18;
+  const circumference = 2 * Math.PI * radius;
+  const ratio = Math.max(0, Math.min(1, remainingSeconds / Math.max(1, totalSeconds)));
+  const dashOffset = circumference * (1 - ratio);
+  const strokeColor =
+    remainingSeconds <= 45
+      ? 'var(--color-danger)'
+      : remainingSeconds <= 120
+        ? 'var(--color-accent)'
+        : 'var(--color-primary)';
+
+  return (
+    <div className="ui-countdown-wrap">
+      <svg
+        className="ui-countdown-svg"
+        width="44"
+        height="44"
+        viewBox="0 0 44 44"
+        aria-hidden="true"
+      >
+        <circle
+          cx="22"
+          cy="22"
+          r={radius}
+          fill="none"
+          stroke="var(--color-border)"
+          strokeWidth="4"
+        />
+        <circle
+          className="ui-countdown-progress"
+          cx="22"
+          cy="22"
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={dashOffset}
+        />
+      </svg>
+      <div aria-live="polite" style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
+        {label}
+      </div>
+    </div>
+  );
+}
+
+export function PaymentWaitingCard({
+  holdSecondsRemaining,
+  totalHoldSeconds = 300,
+  step = 1,
+  amountLabel,
+  onPayClick,
+  onSyncClick,
+  busy = false,
+}: {
+  holdSecondsRemaining: number;
+  totalHoldSeconds?: number;
+  step?: 1 | 2 | 3;
+  amountLabel: string;
+  onPayClick?: () => void;
+  onSyncClick: () => void;
+  busy?: boolean;
+}) {
+  const m = Math.floor(Math.max(0, holdSecondsRemaining) / 60);
+  const s = Math.max(0, holdSecondsRemaining) % 60;
+  const formatted = `${m}:${String(s).padStart(2, '0')}`;
+
+  return (
+    <Card>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          gap: 'var(--space-3)',
+          flexWrap: 'wrap',
+          marginBottom: 'var(--space-3)',
+        }}
+      >
+        <CountdownRing
+          remainingSeconds={holdSecondsRemaining}
+          totalSeconds={totalHoldSeconds}
+          label={t('booking.holdTimerNotice', { time: formatted })}
+        />
+      </div>
+
+      <RoadBusLoader compact label={t('booking.upiPrompt')} />
+
+      <ol className="ui-pay-steps" aria-label="Payment progress">
+        <li
+          className={`ui-pay-step ${step >= 1 ? (step > 1 ? 'ui-pay-step--done' : 'ui-pay-step--active') : ''}`}
+        >
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <span>1. Waiting for your UPI app</span>
+        </li>
+        <li
+          className={`ui-pay-step ${step >= 2 ? (step > 2 ? 'ui-pay-step--done' : 'ui-pay-step--active') : ''}`}
+        >
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <span>2. Confirming payment with Razorpay</span>
+        </li>
+        <li className={`ui-pay-step ${step >= 3 ? 'ui-pay-step--active' : ''}`}>
+          <CheckCircle2 size={16} aria-hidden="true" />
+          <span>3. Issuing your conductor ticket</span>
+        </li>
+      </ol>
+
+      <p
+        className="ui-muted"
+        style={{ marginTop: 'var(--space-3)', marginBottom: 'var(--space-3)' }}
+      >
+        {t('booking.paymentPendingNotice')}
+      </p>
+
+      <div className="ui-row-actions">
+        {onPayClick && (
+          <Button loading={busy} onClick={onPayClick}>
+            {t('booking.payCta', { amount: amountLabel })}
+          </Button>
+        )}
+        <Button variant="secondary" loading={busy} onClick={onSyncClick}>
+          <RefreshCw size={16} aria-hidden="true" />
+          <span>{t('booking.syncPayment')}</span>
+        </Button>
+      </div>
+    </Card>
+  );
+}
+
+/**
+ * Signature Element (Direction 1: Chalo Livery):
+ * Perforated two-part Kerala conductor ticket that slides out of a slot and gets stamped.
+ */
+export function PrintedTicketCard({
+  header,
+  stubCodeLabel,
+  ticketCode,
+  qrSvgMarkup,
+  stubSubtitle = 'Show this QR or code when boarding.',
+  stampLabel = 'CONFIRMED',
+  animateIssue = false,
+  footer,
+}: {
+  header: ReactNode;
+  stubCodeLabel: string;
+  ticketCode: string;
+  qrSvgMarkup: string;
+  stubSubtitle?: string;
+  stampLabel?: string;
+  animateIssue?: boolean;
+  footer?: ReactNode;
+}) {
+  const { reducedMotion } = useMotionMode();
+  const [skipped, setSkipped] = useState(false);
+  const hapticDoneRef = useRef(false);
+
+  const shouldAnimate = animateIssue && !reducedMotion && !skipped;
+
+  useEffect(() => {
+    if (shouldAnimate && !hapticDoneRef.current) {
+      hapticDoneRef.current = true;
+      const timer = window.setTimeout(() => {
+        triggerHaptic([14, 24, 18]);
+      }, 280);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [shouldAnimate]);
+
+  return (
+    <div
+      className="ui-ticket-slot-wrap"
+      onClick={() => {
+        if (shouldAnimate) setSkipped(true);
+      }}
+    >
+      <div className="ui-ticket-slot-rail" aria-hidden="true" />
+      <article
+        className={`ui-ticket-paper ${shouldAnimate ? 'ui-ticket-paper--printing' : ''}`.trim()}
+      >
+        <div className="ui-ticket-head">{header}</div>
+        <div className="ui-ticket-seam" aria-hidden="true" />
+        <div className="ui-ticket-stub">
+          <div style={{ minWidth: 0, flex: '1 1 180px' }}>
+            <div className="ui-muted">{stubCodeLabel}</div>
+            <div className="ui-ticket-code ui-tabular">{ticketCode}</div>
+            <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+              {stubSubtitle}
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-3)',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div
+              className={`ui-ticket-stamp-wrap ${shouldAnimate ? 'ui-ticket-stamp-wrap--animate' : ''}`.trim()}
+            >
+              <ConductorStampSvg label={stampLabel} />
+            </div>
+            <div className="ui-ticket-qr-box" dangerouslySetInnerHTML={{ __html: qrSvgMarkup }} />
+          </div>
+        </div>
+        {footer && (
+          <div
+            style={{
+              padding: 'var(--space-4)',
+              borderTop: '1px solid var(--color-border)',
+              background: 'var(--color-surface)',
+            }}
+          >
+            {footer}
+          </div>
+        )}
+      </article>
+    </div>
+  );
+}
+
+export function OccupancyBar({ booked, total }: { booked: number; total: number }) {
+  const safeTotal = Math.max(1, total);
+  const ratio = Math.max(0, Math.min(1, booked / safeTotal));
+  const pct = Math.round(ratio * 100);
+  // Show at least a crisp sliver when >= 1 seat is booked so 3% isn't invisible
+  const visualScale = booked > 0 ? Math.max(0.06, ratio) : 0;
+
+  return (
+    <div>
+      <div className="ui-tabular" style={{ fontSize: 'var(--text-xs)', marginBottom: 4 }}>
+        {booked}/{total} booked ({pct}%)
+      </div>
+      <div className="ui-occ-track" aria-hidden="true">
+        <div
+          className="ui-occ-fill"
+          style={{
+            transform: `scaleX(${visualScale})`,
+            background: pct >= 85 ? 'var(--color-accent)' : 'var(--color-primary)',
+          }}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function EmptyState({
   title,
   description,
   action,
+  compact = false,
 }: {
   title: string;
   description: string;
   action?: ReactNode;
+  compact?: boolean;
 }) {
   return (
     <Card subtle>
       <div style={{ textAlign: 'center', padding: 'var(--space-4) var(--space-2)' }}>
+        {!compact && (
+          <div style={{ marginBottom: 'var(--space-2)' }}>
+            <EmptyStopScene />
+          </div>
+        )}
         <h3 style={{ marginTop: 0, marginBottom: 'var(--space-2)' }}>{title}</h3>
         <p className="ui-muted" style={{ marginTop: 0, marginBottom: 'var(--space-3)' }}>
           {description}
@@ -643,7 +1047,12 @@ export function ErrorState({ message, onRetry }: { message: string; onRetry?: ()
         ) : undefined
       }
     >
-      {message}
+      <div
+        style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-3)', flexWrap: 'wrap' }}
+      >
+        <ErrorBreakdownScene />
+        <span>{message}</span>
+      </div>
     </Banner>
   );
 }
@@ -680,7 +1089,7 @@ export function Tabs<T extends string>({
             }}
           >
             <span>{item.label}</span>
-            {item.count !== undefined && <span>({item.count})</span>}
+            {item.count !== undefined && <span className="ui-tabular">({item.count})</span>}
           </button>
         );
       })}
@@ -703,7 +1112,7 @@ export function Modal({
   const dialogRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!open || typeof document === 'undefined') return;
+    if (!open || typeof document === 'undefined') return undefined;
     const prevFocus = document.activeElement as HTMLElement | null;
     dialogRef.current?.focus();
 
@@ -804,7 +1213,43 @@ export function BottomSheet({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const { reducedMotion } = useMotionMode();
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return undefined;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      prevFocus?.focus?.();
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
+
+  const content = (
+    <>
+      <div className="ui-sheet-handle" aria-hidden="true" />
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 'var(--space-3)',
+        }}
+      >
+        <h3 style={{ margin: 0 }}>{title}</h3>
+        <IconButton label={t('common.close')} onClick={onClose}>
+          <X size={18} aria-hidden="true" />
+        </IconButton>
+      </div>
+      {children}
+    </>
+  );
+
   return (
     <div
       className="ui-backdrop ui-backdrop--sheet"
@@ -813,22 +1258,17 @@ export function BottomSheet({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div role="dialog" aria-modal="true" aria-label={title} className="ui-sheet">
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            marginBottom: 'var(--space-3)',
-          }}
-        >
-          <h3 style={{ margin: 0 }}>{title}</h3>
-          <IconButton label={t('common.close')} onClick={onClose}>
-            <X size={18} aria-hidden="true" />
-          </IconButton>
-        </div>
-        {children}
-      </div>
+      <Suspense
+        fallback={
+          <div role="dialog" aria-modal="true" aria-label={title} className="ui-sheet">
+            {content}
+          </div>
+        }
+      >
+        <LazyBottomSheetPanel title={title} reducedMotion={reducedMotion} onClose={onClose}>
+          {content}
+        </LazyBottomSheetPanel>
+      </Suspense>
     </div>
   );
 }
@@ -900,7 +1340,10 @@ export function PriceBreakdown({
         }}
       >
         <span>{t('booking.priceDetails')}</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}>
+        <span
+          className="ui-tabular"
+          style={{ display: 'inline-flex', alignItems: 'center', gap: 'var(--space-1)' }}
+        >
           <span>{formatInrIndian(totalPaise)}</span>
           {open ? <ChevronUp size={18} /> : <ChevronDown size={18} />}
         </span>
@@ -909,14 +1352,19 @@ export function PriceBreakdown({
         <div style={{ marginTop: 'var(--space-2)', fontSize: 'var(--text-sm)' }}>
           <ListItem
             title={`${formatInrIndian(unitFarePaise)} × ${seatsCount} seat(s)`}
-            trailing={formatInrIndian(unitFarePaise * seatsCount)}
+            trailing={
+              <span className="ui-tabular">{formatInrIndian(unitFarePaise * seatsCount)}</span>
+            }
           />
           {feePaise > 0 && (
-            <ListItem title={feeLabel ?? 'Gateway fee'} trailing={formatInrIndian(feePaise)} />
+            <ListItem
+              title={feeLabel ?? 'Gateway fee'}
+              trailing={<span className="ui-tabular">{formatInrIndian(feePaise)}</span>}
+            />
           )}
           <ListItem
             title={<strong>{t('booking.totalFare')}</strong>}
-            trailing={<strong>{formatInrIndian(totalPaise)}</strong>}
+            trailing={<strong className="ui-tabular">{formatInrIndian(totalPaise)}</strong>}
           />
         </div>
       )}
@@ -947,7 +1395,7 @@ export function Timeline({
             <div style={{ fontWeight: item.highlighted ? 700 : 600 }}>{item.title}</div>
             {item.subtitle && <div className="ui-muted">{item.subtitle}</div>}
           </div>
-          {item.timeLabel && <div className="ui-muted">{item.timeLabel}</div>}
+          {item.timeLabel && <div className="ui-muted ui-tabular">{item.timeLabel}</div>}
         </li>
       ))}
     </ol>
@@ -967,7 +1415,9 @@ export function StickyActionBar({
     <div className="ui-sticky-bar">
       <div className="ui-sticky-bar-inner">
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}>{summaryTitle}</div>
+          <div className="ui-tabular" style={{ fontWeight: 700, fontSize: 'var(--text-lg)' }}>
+            {summaryTitle}
+          </div>
           {summarySubtitle && <div className="ui-muted">{summarySubtitle}</div>}
         </div>
         <div>{action}</div>

@@ -1,10 +1,21 @@
-import { LocateFixed, MapPin, Radio } from 'lucide-react';
+import { Clock, LocateFixed, MapPin, Radio, Route } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { io } from 'socket.io-client';
 import { apiRequest, getAccessToken } from '../api';
 import { MapView, type MapStopMarker } from '../components/MapView';
 import { formatDateShort, formatRelativeAge, formatTime12h, plainTripStatus, t } from '../i18n';
-import { Banner, Button, Card, ErrorState, Skeleton, StatusChip } from '../ui';
+import {
+  AnimatedNumber,
+  Badge,
+  Banner,
+  BottomSheet,
+  Button,
+  Card,
+  ErrorState,
+  Skeleton,
+  StatusChip,
+  Timeline,
+} from '../ui';
 
 interface TrackingPayload {
   trip: {
@@ -42,6 +53,7 @@ export function TrackingPage({ tripId, ticketToken }: { tripId: string; ticketTo
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [error, setError] = useState<string | null>(null);
   const [recenterSignal, setRecenterSignal] = useState(0);
+  const [stopsSheetOpen, setStopsSheetOpen] = useState(false);
 
   const loadSnapshot = useCallback(async () => {
     setError(null);
@@ -136,9 +148,11 @@ export function TrackingPage({ tripId, ticketToken }: { tripId: string; ticketTo
     ? formatRelativeAge(data.latestLocation.ts, nowMs)
     : null;
 
+  const etaMinutes = data.eta ? Math.max(1, Math.round(data.eta.etaSeconds / 60)) : null;
+
   return (
     <section>
-      <Card>
+      <div className="ui-dispatch-board">
         <div
           style={{
             display: 'flex',
@@ -150,8 +164,16 @@ export function TrackingPage({ tripId, ticketToken }: { tripId: string; ticketTo
         >
           <div>
             <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <Radio size={18} aria-hidden="true" color="var(--color-primary)" />
-              <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{t('track.title')}</h2>
+              <Radio size={18} aria-hidden="true" color="var(--color-accent)" />
+              <h2
+                style={{
+                  margin: 0,
+                  fontSize: 'var(--text-xl)',
+                  color: 'var(--color-ink-board-text)',
+                }}
+              >
+                {t('track.title')}
+              </h2>
             </div>
             <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
               <strong>{data.trip.operatorName}</strong> · {data.trip.routeName} ·{' '}
@@ -164,17 +186,9 @@ export function TrackingPage({ tripId, ticketToken }: { tripId: string; ticketTo
 
           <div className="ui-row-actions">
             <StatusChip status={data.trip.status} label={plainTripStatus(data.trip.status)} />
-            <Button
-              variant="secondary"
-              onClick={() => setRecenterSignal((s) => s + 1)}
-              disabled={!data.latestLocation && stopMarkers.length === 0}
-            >
-              <LocateFixed size={16} aria-hidden="true" />
-              <span>{t('track.recenter')}</span>
-            </Button>
           </div>
         </div>
-      </Card>
+      </div>
 
       {error && <Banner tone="danger">{error}</Banner>}
 
@@ -186,61 +200,104 @@ export function TrackingPage({ tripId, ticketToken }: { tripId: string; ticketTo
         </Banner>
       )}
 
-      {data.eta && (
-        <Card subtle>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              gap: 'var(--space-3)',
-              flexWrap: 'wrap',
-            }}
-          >
-            <div>
-              <div
-                className="ui-muted"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-              >
-                <MapPin size={16} aria-hidden="true" />
-                <span>{t('track.nextStop')}</span>
-              </div>
-              <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700, marginTop: '2px' }}>
-                {data.eta.nextStopName}
-              </div>
-              {lastSeenLabel && (
-                <div className="ui-muted">{t('track.lastSeen', { age: lastSeenLabel })}</div>
-              )}
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <div
-                className="ui-tabular"
-                style={{
-                  fontSize: 'var(--text-2xl)',
-                  fontWeight: 700,
-                  color: 'var(--color-primary)',
-                }}
-              >
-                {t('track.etaMin', {
-                  minutes: Math.max(1, Math.round(data.eta.etaSeconds / 60)),
-                })}
-              </div>
-              {data.eta.stale && <div className="ui-muted">Estimated (cached route)</div>}
-            </div>
-          </div>
-        </Card>
-      )}
-
       <Card>
         <MapView
           stops={stopMarkers}
           buses={buses}
-          height="clamp(340px, 56vh, 560px)"
+          height="clamp(360px, 56vh, 540px)"
           stale={isStale}
           staleMessage={lastSeenLabel ? t('track.staleSignal', { age: lastSeenLabel }) : undefined}
           recenterSignal={recenterSignal}
         />
+
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 'var(--space-3)',
+            flexWrap: 'wrap',
+            marginTop: 'var(--space-3)',
+            paddingTop: 'var(--space-3)',
+            borderTop: '1px solid var(--color-border)',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+            {data.eta ? (
+              <>
+                <div
+                  className="ui-muted"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                >
+                  <MapPin size={15} aria-hidden="true" />
+                  <span>{t('track.nextStop')}</span>
+                </div>
+                <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700 }}>
+                  {data.eta.nextStopName}{' '}
+                  {etaMinutes !== null && (
+                    <span
+                      className="ui-display"
+                      style={{ color: 'var(--color-primary)', marginLeft: 6 }}
+                    >
+                      ·{' '}
+                      <AnimatedNumber
+                        value={etaMinutes}
+                        formatter={(m) => t('track.etaMin', { minutes: Math.round(m) })}
+                      />
+                    </span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div style={{ fontWeight: 700 }}>
+                {data.trip.busName} ({data.trip.busRegNo})
+              </div>
+            )}
+
+            <div className="ui-row-actions" style={{ marginTop: 4 }}>
+              {lastSeenLabel && (
+                <Badge tone={isStale ? 'warning' : 'neutral'}>
+                  <Clock size={12} aria-hidden="true" />
+                  <span>{t('track.lastSeen', { age: lastSeenLabel })}</span>
+                </Badge>
+              )}
+              {data.eta?.stale && <span className="ui-muted">Estimated (cached route)</span>}
+            </div>
+          </div>
+
+          <div className="ui-row-actions">
+            <Button
+              variant="secondary"
+              onClick={() => setRecenterSignal((s) => s + 1)}
+              disabled={!data.latestLocation && stopMarkers.length === 0}
+            >
+              <LocateFixed size={16} aria-hidden="true" />
+              <span>{t('track.recenter')}</span>
+            </Button>
+            {data.stops.length > 0 && (
+              <Button variant="secondary" onClick={() => setStopsSheetOpen(true)}>
+                <Route size={16} aria-hidden="true" />
+                <span>Stops ({data.stops.length})</span>
+              </Button>
+            )}
+          </div>
+        </div>
       </Card>
+
+      <BottomSheet
+        open={stopsSheetOpen}
+        title="Route Stops & Progress"
+        onClose={() => setStopsSheetOpen(false)}
+      >
+        <Timeline
+          items={data.stops.map((s) => ({
+            id: s.stopId,
+            title: s.name,
+            highlighted: data.eta?.nextStopId === s.stopId,
+            subtitle: data.eta?.nextStopId === s.stopId ? 'Next upcoming stop' : undefined,
+          }))}
+        />
+      </BottomSheet>
     </section>
   );
 }

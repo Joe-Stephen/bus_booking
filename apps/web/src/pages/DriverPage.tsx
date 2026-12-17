@@ -181,7 +181,7 @@ export function DriverPage() {
         (geoErr) => {
           if (geoErr.code === 1) {
             setGpsState('denied');
-            setWarning(t('driver.gpsDenied'));
+            setWarning(null);
           } else {
             setGpsState('error');
             setWarning(`GPS signal lost: ${geoErr.message}`);
@@ -276,16 +276,18 @@ export function DriverPage() {
 
   if (!user) {
     return (
-      <section>
-        <Card>
+      <section className="ui-stack">
+        <div className="ui-dispatch-board">
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Bus size={22} aria-hidden="true" color="var(--color-primary)" />
+            <Bus size={22} aria-hidden="true" color="var(--color-sunlight-bg)" />
             <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{t('driver.title')}</h2>
           </div>
-          <p className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+          <p style={{ margin: 'var(--space-1) 0 0', opacity: 0.9, fontSize: 'var(--text-sm)' }}>
             High-contrast driving screen for live GPS trip updates.
           </p>
+        </div>
 
+        <Card>
           {error && <Banner tone="danger">{error}</Banner>}
 
           <form onSubmit={(e) => void handleLogin(e)}>
@@ -305,7 +307,13 @@ export function DriverPage() {
               />
             </div>
             <div style={{ marginTop: 'var(--space-3)' }}>
-              <Button sunlight type="submit" fullWidth loading={loginBusy}>
+              <Button
+                sunlight
+                type="submit"
+                fullWidth
+                loading={loginBusy}
+                style={{ minHeight: '60px' }}
+              >
                 Driver Sign In
               </Button>
             </div>
@@ -327,8 +335,8 @@ export function DriverPage() {
           : 'GPS ready — start a trip below to broadcast live location';
 
   return (
-    <section>
-      <Card>
+    <section className="ui-stack">
+      <div className="ui-dispatch-board">
         <div
           style={{
             display: 'flex',
@@ -340,15 +348,27 @@ export function DriverPage() {
         >
           <div>
             <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{t('driver.title')}</h2>
-            <div className="ui-muted">{user.name ?? user.phone}</div>
+            <div style={{ opacity: 0.88, fontSize: 'var(--text-sm)', marginTop: '2px' }}>
+              {user.name ?? user.phone}
+            </div>
           </div>
-          <Button variant="ghost" onClick={() => void handleLogout()}>
+          <Button
+            variant="secondary"
+            onClick={() => void handleLogout()}
+            style={{
+              background: 'rgba(255,255,255,0.14)',
+              borderColor: 'rgba(255,255,255,0.34)',
+              color: '#ffffff',
+            }}
+          >
             <LogOut size={16} aria-hidden="true" />
             <span>{t('common.logout')}</span>
           </Button>
         </div>
+      </div>
 
-        <div style={{ marginTop: 'var(--space-3)', display: 'grid', gap: 'var(--space-2)' }}>
+      <Card>
+        <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
           <Banner
             tone={
               gpsState === 'denied' || gpsState === 'error'
@@ -357,31 +377,31 @@ export function DriverPage() {
                   ? 'success'
                   : 'info'
             }
-            title={gpsTitle}
           >
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-                flexWrap: 'wrap',
-                marginTop: 'var(--space-1)',
-              }}
-            >
-              {gpsCoords && (
-                <Badge tone="neutral">
-                  <Navigation size={13} aria-hidden="true" />
-                  <span>
-                    {Math.round(intervalMs / 1000)}s · {gpsCoords}
-                  </span>
-                </Badge>
-              )}
-              <Badge tone={wakeLocked ? 'success' : 'warning'}>
-                <Smartphone size={13} aria-hidden="true" />
-                <span>{wakeLocked ? t('driver.wakeLockOn') : t('driver.wakeLockOff')}</span>
-              </Badge>
-            </div>
+            <strong>{gpsTitle}</strong>
           </Banner>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+              flexWrap: 'wrap',
+            }}
+          >
+            {gpsCoords && (
+              <Badge tone="neutral">
+                <Navigation size={13} aria-hidden="true" />
+                <span>
+                  {Math.round(intervalMs / 1000)}s · {gpsCoords}
+                </span>
+              </Badge>
+            )}
+            <Badge tone={wakeLocked ? 'success' : 'warning'}>
+              <Smartphone size={13} aria-hidden="true" />
+              <span>{wakeLocked ? t('driver.wakeLockOn') : t('driver.wakeLockOff')}</span>
+            </Badge>
+          </div>
 
           {warning && <Banner tone="warning">{warning}</Banner>}
           {error && <Banner tone="danger">{error}</Banner>}
@@ -423,6 +443,7 @@ export function DriverPage() {
                     sunlight
                     fullWidth
                     loading={actionBusy}
+                    style={{ minHeight: '60px', fontSize: 'var(--text-md)' }}
                     onClick={() => void startTrip(trip.id)}
                   >
                     {t('driver.startTrip')}
@@ -432,7 +453,7 @@ export function DriverPage() {
                   <Button
                     variant="danger"
                     fullWidth
-                    style={{ minHeight: '58px', fontSize: 'var(--text-md)' }}
+                    style={{ minHeight: '60px', fontSize: 'var(--text-md)' }}
                     onClick={() => setConfirmEndTrip(trip)}
                   >
                     {t('driver.endTrip')}

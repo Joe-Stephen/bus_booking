@@ -1,5 +1,7 @@
+import { BellRing } from 'lucide-react';
 import { useState } from 'react';
 import { apiRequest, getAccessToken } from '../api';
+import { Banner, Button } from '../ui';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -32,11 +34,10 @@ export function PushPermissionPrompt() {
 
   if (isIosNonStandalone()) {
     return (
-      <div className="alert alert-success" style={{ marginTop: '0.75rem' }}>
-        <strong>Get live bus & reminder alerts on iPhone/iPad:</strong> Tap Share →{' '}
-        <em>Add to Home Screen</em>, open the installed app, and tap Enable Alerts. (iOS Web Push
-        requires an installed Home Screen PWA.)
-      </div>
+      <Banner tone="info" title="Live bus & reminder alerts on iPhone/iPad">
+        Tap Share then <em>Add to Home Screen</em>, open the installed app, and tap Enable Alerts.
+        (iOS Web Push requires an installed Home Screen PWA.)
+      </Banner>
     );
   }
 
@@ -46,7 +47,7 @@ export function PushPermissionPrompt() {
 
   if (Notification.permission === 'denied') {
     return (
-      <div className="muted" style={{ marginTop: '0.75rem' }}>
+      <div className="ui-muted" style={{ marginTop: 'var(--space-3)' }}>
         Browser push alerts are blocked in site settings; SMS confirmations will still be sent.
       </div>
     );
@@ -99,13 +100,14 @@ export function PushPermissionPrompt() {
   }
 
   return (
-    <div style={{ marginTop: '0.75rem' }}>
-      {errorMsg && <div className="alert alert-error">{errorMsg}</div>}
-      {statusMsg && <div className="alert alert-success">{statusMsg}</div>}
+    <div style={{ marginTop: 'var(--space-3)' }}>
+      {errorMsg && <Banner tone="danger">{errorMsg}</Banner>}
+      {statusMsg && <Banner tone="success">{statusMsg}</Banner>}
       {!enabled && (
-        <button type="button" className="btn btn-secondary" onClick={() => void enablePush()}>
-          Enable Trip & Bus Arrival Alerts
-        </button>
+        <Button variant="secondary" onClick={() => void enablePush()}>
+          <BellRing size={16} aria-hidden="true" />
+          <span>Enable Trip &amp; Bus Arrival Alerts</span>
+        </Button>
       )}
     </div>
   );

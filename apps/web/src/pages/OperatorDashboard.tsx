@@ -14,12 +14,15 @@ import {
 } from '../i18n';
 import { renderQrSvg } from '../lib/qr-svg';
 import {
+  AnimatedNumber,
   Badge,
   Banner,
   Button,
   Card,
+  ConductorStampSvg,
   ConfirmDialog,
   EmptyState,
+  OccupancyBar,
   PhoneField,
   ResponsiveTable,
   SelectField,
@@ -202,35 +205,6 @@ function todayIst(): string {
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
-}
-
-function OccupancyBar({ available, total }: { available: number; total: number }) {
-  const booked = Math.max(0, total - available);
-  const pct = total > 0 ? Math.min(100, Math.round((booked / total) * 100)) : 0;
-  return (
-    <div style={{ minWidth: '110px' }}>
-      <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600 }} className="ui-tabular">
-        {booked}/{total} booked ({pct}%)
-      </div>
-      <div
-        style={{
-          height: '6px',
-          borderRadius: 'var(--radius-full)',
-          background: 'var(--color-surface-muted)',
-          overflow: 'hidden',
-          marginTop: '4px',
-        }}
-      >
-        <div
-          style={{
-            height: '100%',
-            width: `${pct}%`,
-            background: pct >= 85 ? 'var(--color-success)' : 'var(--color-primary)',
-          }}
-        />
-      </div>
-    </div>
-  );
 }
 
 export function OperatorDashboard() {
@@ -675,17 +649,19 @@ export function OperatorDashboard() {
 
   if (!user) {
     return (
-      <section>
-        <Card>
+      <section className="ui-stack">
+        <div className="ui-dispatch-board">
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <Bus size={22} aria-hidden="true" color="var(--color-primary)" />
+            <Bus size={22} aria-hidden="true" color="var(--color-sunlight-bg)" />
             <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>Operator Admin Login</h2>
           </div>
-          <p className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+          <p style={{ margin: 'var(--space-1) 0 0', opacity: 0.9, fontSize: 'var(--text-sm)' }}>
             Manage departures, stop-to-stop fares, driver assignments, ticket verification, and
             payouts.
           </p>
+        </div>
 
+        <Card>
           {error && <Banner tone="danger">{error}</Banner>}
 
           <form onSubmit={(e) => void handleLogin(e)}>
@@ -737,7 +713,10 @@ export function OperatorDashboard() {
     {
       header: 'Occupancy',
       render: (trip: OperatorTripItem) => (
-        <OccupancyBar available={trip.seatsAvailable} total={trip.seatsTotal} />
+        <OccupancyBar
+          booked={Math.max(0, trip.seatsTotal - trip.seatsAvailable)}
+          total={trip.seatsTotal}
+        />
       ),
     },
     {
@@ -766,8 +745,8 @@ export function OperatorDashboard() {
   ];
 
   return (
-    <section>
-      <Card>
+    <section className="ui-stack">
+      <div className="ui-dispatch-board">
         <div
           style={{
             display: 'flex',
@@ -782,7 +761,9 @@ export function OperatorDashboard() {
               {operator?.name ?? 'Operator Dashboard'}
             </h2>
             {operator && (
-              <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+              <div
+                style={{ marginTop: 'var(--space-1)', opacity: 0.9, fontSize: 'var(--text-sm)' }}
+              >
                 Min Fare: <strong>{formatInrIndian(operator.minFarePaise)}</strong> · Commission:{' '}
                 <strong>{(operator.commissionBps / 100).toFixed(1)}%</strong> · Gateway Fee:{' '}
                 {operator.gatewayFeeBearer}
@@ -790,17 +771,34 @@ export function OperatorDashboard() {
             )}
           </div>
           <div className="ui-row-actions">
-            <Button variant="secondary" onClick={() => void loadAll()} loading={loading}>
+            <Button
+              variant="secondary"
+              onClick={() => void loadAll()}
+              loading={loading}
+              style={{
+                background: 'rgba(255,255,255,0.14)',
+                borderColor: 'rgba(255,255,255,0.34)',
+                color: '#ffffff',
+              }}
+            >
               <RefreshCw size={16} aria-hidden="true" />
               <span>Refresh</span>
             </Button>
-            <Button variant="ghost" onClick={() => void handleLogout()}>
+            <Button
+              variant="secondary"
+              onClick={() => void handleLogout()}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                borderColor: 'rgba(255,255,255,0.24)',
+                color: '#ffffff',
+              }}
+            >
               <LogOut size={16} aria-hidden="true" />
               <span>{t('common.logout')}</span>
             </Button>
           </div>
         </div>
-      </Card>
+      </div>
 
       {error && <Banner tone="danger">{error}</Banner>}
       <Toast message={notice} tone="success" onClose={() => setNotice(null)} />
@@ -826,968 +824,1017 @@ export function OperatorDashboard() {
         ]}
       />
 
-      {loading && trips.length === 0 && (
-        <div>
+      {loading && trips.length === 0 ? (
+        <div className="ui-stack">
           <Skeleton variant="card" />
           <Skeleton variant="card" />
         </div>
-      )}
-
-      {activeTab === 'today' && (
+      ) : (
         <>
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: 'var(--space-3)',
-              marginBottom: 'var(--space-3)',
-            }}
-          >
-            <Card>
-              <div className="ui-muted">Today&apos;s / Next Departures</div>
-              <div className="ui-tabular" style={{ fontSize: 'var(--text-2xl)', fontWeight: 700 }}>
-                {todaysTrips.length}
-              </div>
-              <div className="ui-muted">
-                {todaysTrips.filter((tr) => tr.status === 'in_progress').length} currently in
-                transit
-              </div>
-            </Card>
-            <Card>
-              <div className="ui-muted">Pending Unsettled Balance</div>
+          {activeTab === 'today' && (
+            <>
               <div
-                className="ui-tabular"
                 style={{
-                  fontSize: 'var(--text-2xl)',
-                  fontWeight: 700,
-                  color: 'var(--color-primary)',
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                  gap: 'var(--space-3)',
+                  marginBottom: 'var(--space-3)',
                 }}
               >
-                {payoutOverview ? formatInrIndian(payoutOverview.pendingSummary.netPaise) : '—'}
-              </div>
-              <div className="ui-muted">
-                Next payout: {payoutOverview ? formatDateShort(payoutOverview.nextPayoutDate) : '—'}
-              </div>
-            </Card>
-            <Card>
-              <div className="ui-muted">Recent Bookings</div>
-              <div className="ui-tabular" style={{ fontSize: 'var(--text-2xl)', fontWeight: 700 }}>
-                {recentBookings.length}
-              </div>
-              <div style={{ marginTop: 'var(--space-1)' }}>
-                <Button variant="secondary" onClick={() => setActiveTab('qr')}>
-                  <TicketCheck size={16} aria-hidden="true" />
-                  <span>Verify Ticket</span>
-                </Button>
-              </div>
-            </Card>
-          </div>
-
-          <Card>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-                flexWrap: 'wrap',
-                marginBottom: 'var(--space-3)',
-              }}
-            >
-              <h3 style={{ margin: 0 }}>Upcoming Departures</h3>
-              <Button variant="secondary" onClick={() => setActiveTab('trips')}>
-                Manage All Trips
-              </Button>
-            </div>
-            <ResponsiveTable
-              rows={todaysTrips}
-              rowKey={(tr) => tr.id}
-              columns={tripColumns}
-              empty={
-                <EmptyState
-                  title="No trips scheduled for today"
-                  description="Create a recurring schedule or generate upcoming 30-day trips."
-                  action={
-                    <Button variant="secondary" onClick={() => setActiveTab('trips')}>
-                      Go to Schedules
-                    </Button>
-                  }
-                />
-              }
-            />
-          </Card>
-
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Recent Passenger Bookings</h3>
-            <ResponsiveTable
-              rows={recentBookings}
-              rowKey={(b) => b.id}
-              columns={[
-                {
-                  header: 'Passenger',
-                  render: (b) => (
-                    <div>
-                      <div style={{ fontWeight: 700 }}>{b.passengerName}</div>
-                      <div className="ui-muted">{b.passengerPhoneMasked}</div>
-                    </div>
-                  ),
-                },
-                {
-                  header: 'Ticket Code',
-                  render: (b) => (
-                    <span className="ui-tabular" style={{ fontWeight: 700 }}>
-                      {b.ticketCode}
-                    </span>
-                  ),
-                },
-                {
-                  header: 'Route & Stops',
-                  render: (b) => (
-                    <div>
-                      <div>{b.routeName}</div>
-                      <div className="ui-muted">
-                        {b.boardingStopName} → {b.alightingStopName}
-                      </div>
-                    </div>
-                  ),
-                },
-                {
-                  header: 'Seats / Fare',
-                  render: (b) => (
-                    <div>
-                      <span className="ui-tabular" style={{ fontWeight: 700 }}>
-                        {formatInrIndian(b.amountPaise)}
-                      </span>
-                      <div className="ui-muted">{b.seatsCount} seat(s)</div>
-                    </div>
-                  ),
-                },
-                {
-                  header: 'Status',
-                  render: (b) => (
-                    <StatusChip status={b.status} label={plainBookingStatus(b.status)} />
-                  ),
-                },
-              ]}
-              empty={
-                <EmptyState
-                  title="No bookings yet"
-                  description="Bookings made via search or bus QR stickers will appear here."
-                />
-              }
-            />
-          </Card>
-        </>
-      )}
-
-      {activeTab === 'trips' && (
-        <>
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Create Recurring Daily Schedule</h3>
-            <form onSubmit={(e) => void handleCreateSchedule(e)}>
-              <div className="ui-grid-form">
-                <SelectField
-                  label="Route"
-                  value={schedRouteId}
-                  onChange={(e) => setSchedRouteId(e.target.value)}
-                  required
-                >
-                  <option value="">-- Select route --</option>
-                  {routes.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField
-                  label="Bus"
-                  value={schedBusId}
-                  onChange={(e) => setSchedBusId(e.target.value)}
-                  required
-                >
-                  <option value="">-- Select bus --</option>
-                  {buses.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.regNo} ({b.name})
-                    </option>
-                  ))}
-                </SelectField>
-                <TextField
-                  label="Departure Time (IST)"
-                  type="time"
-                  value={schedTime}
-                  onChange={(e) => setSchedTime(e.target.value)}
-                  required
-                />
-                <TextField
-                  label="Base Full-Route Fare (₹)"
-                  type="number"
-                  min="0"
-                  value={schedFareRupees}
-                  onChange={(e) => setSchedFareRupees(e.target.value)}
-                  required
-                />
-                <TextField
-                  label="Active From"
-                  type="date"
-                  value={schedActiveFrom}
-                  onChange={(e) => setSchedActiveFrom(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit">Create Daily Schedule</Button>
-            </form>
-
-            <div style={{ marginTop: 'var(--space-4)' }}>
-              <ResponsiveTable
-                rows={schedules}
-                rowKey={(s) => s.id}
-                columns={[
-                  { header: 'Route', render: (s) => <strong>{s.routeName}</strong> },
-                  { header: 'Bus', render: (s) => s.busRegNo },
-                  { header: 'IST Departure', render: (s) => s.departureTime },
-                  { header: 'Base Fare', render: (s) => formatInrIndian(s.farePaise) },
-                  {
-                    header: 'Status',
-                    render: (s) => (
-                      <Badge tone={s.status === 'active' ? 'success' : 'neutral'}>{s.status}</Badge>
-                    ),
-                  },
-                ]}
-                empty={
-                  <EmptyState
-                    title="No recurring schedules"
-                    description="Add a route and bus first, then create a daily schedule above."
-                  />
-                }
-              />
-            </div>
-          </Card>
-
-          <Card>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-                flexWrap: 'wrap',
-                marginBottom: 'var(--space-3)',
-              }}
-            >
-              <h3 style={{ margin: 0 }}>Upcoming Generated Trips ({trips.length})</h3>
-              <Button variant="secondary" onClick={() => void handleGenerateTrips()}>
-                Generate 30-Day Trips
-              </Button>
-            </div>
-            <ResponsiveTable
-              rows={trips}
-              rowKey={(tr) => tr.id}
-              columns={tripColumns}
-              empty={
-                <EmptyState
-                  title="No upcoming trips generated"
-                  description="Click Generate 30-Day Trips after creating your schedule."
-                />
-              }
-            />
-          </Card>
-        </>
-      )}
-
-      {activeTab === 'routes' && (
-        <>
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Add Stop</h3>
-            <form onSubmit={(e) => void handleAddStop(e)}>
-              <div className="ui-grid-form">
-                <TextField
-                  label="Stop Name"
-                  value={stopName}
-                  onChange={(e) => setStopName(e.target.value)}
-                  placeholder="e.g. Thrissur"
-                  required
-                />
-                <TextField
-                  label="Latitude"
-                  value={stopLat}
-                  onChange={(e) => setStopLat(e.target.value)}
-                  required
-                />
-                <TextField
-                  label="Longitude"
-                  value={stopLng}
-                  onChange={(e) => setStopLng(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit">Add Stop</Button>
-            </form>
-          </Card>
-
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Create Route & Stop-to-Stop Fares</h3>
-            <form onSubmit={(e) => void handleCreateRoute(e)}>
-              <div className="ui-grid-form">
-                <TextField
-                  label="Route Name"
-                  value={routeName}
-                  onChange={(e) => setRouteName(e.target.value)}
-                  placeholder="e.g. Thrissur - Ernakulam"
-                  required
-                />
-                <TextField
-                  label="Route Min Charge (₹, optional)"
-                  type="number"
-                  min="0"
-                  placeholder={String((operator?.minFarePaise ?? 10000) / 100)}
-                  value={routeMinRupees}
-                  onChange={(e) => setRouteMinRupees(e.target.value)}
-                />
-                <SelectField
-                  label="Append Stop to Route"
-                  value=""
-                  onChange={(e) => addStopToBuilder(e.target.value)}
-                >
-                  <option value="">-- Choose stop --</option>
-                  {stops.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
-
-              {selectedStops.length > 0 && (
-                <div style={{ marginBottom: 'var(--space-3)' }}>
-                  <div style={{ fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                    Ordered Route Stops
+                <Card>
+                  <div className="ui-muted">Today&apos;s / Next Departures</div>
+                  <div
+                    className="ui-tabular"
+                    style={{ fontSize: 'var(--text-2xl)', fontWeight: 700 }}
+                  >
+                    <AnimatedNumber value={todaysTrips.length} />
                   </div>
-                  <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
-                    {selectedStops.map((item, idx) => (
-                      <div
-                        key={item.stopId}
-                        style={{
-                          display: 'flex',
-                          gap: 'var(--space-2)',
-                          alignItems: 'center',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span style={{ fontWeight: 600, minWidth: '160px' }}>
-                          {idx + 1}. {stopNameById.get(item.stopId) ?? item.stopId}
-                        </span>
-                        <input
-                          type="number"
-                          min="0"
-                          aria-label={`Offset minutes for ${stopNameById.get(item.stopId) ?? 'stop'}`}
-                          className="ui-input"
-                          style={{ width: '96px' }}
-                          value={item.offsetMinutesFromStart}
-                          onChange={(e) => {
-                            const next = [...selectedStops];
-                            next[idx] = {
-                              stopId: item.stopId,
-                              offsetMinutesFromStart: Number(e.target.value),
-                            };
-                            setSelectedStops(next);
-                          }}
-                        />
-                        <span className="ui-muted">min</span>
-                        <Button
-                          variant="ghost"
-                          onClick={() =>
-                            setSelectedStops(selectedStops.filter((s) => s.stopId !== item.stopId))
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </div>
-                    ))}
+                  <div className="ui-muted">
+                    {todaysTrips.filter((tr) => tr.status === 'in_progress').length} currently in
+                    transit
                   </div>
-                </div>
-              )}
-
-              {selectedStops.length >= 2 && (
-                <div style={{ marginBottom: 'var(--space-3)' }}>
-                  <div style={{ fontWeight: 700, marginBottom: 'var(--space-2)' }}>
-                    Stop-to-Stop Fares (₹, min ₹
-                    {routeMinRupees || (operator ? operator.minFarePaise / 100 : 100)})
-                  </div>
-                  <div className="ui-grid-form">
-                    {selectedStops.flatMap((from, i) =>
-                      selectedStops.slice(i + 1).map((to) => {
-                        const key = `${from.stopId}:${to.stopId}`;
-                        return (
-                          <TextField
-                            key={key}
-                            label={`${stopNameById.get(from.stopId) ?? ''} → ${stopNameById.get(to.stopId) ?? ''} (₹)`}
-                            type="number"
-                            min="0"
-                            placeholder={String((operator?.minFarePaise ?? 10000) / 100)}
-                            value={fareMatrixRupees[key] ?? ''}
-                            onChange={(e) =>
-                              setFareMatrixRupees({ ...fareMatrixRupees, [key]: e.target.value })
-                            }
-                          />
-                        );
-                      }),
+                </Card>
+                <Card>
+                  <div className="ui-muted">Pending Unsettled Balance</div>
+                  <div
+                    className="ui-tabular"
+                    style={{
+                      fontSize: 'var(--text-2xl)',
+                      fontWeight: 700,
+                      color: 'var(--color-primary)',
+                    }}
+                  >
+                    {payoutOverview ? (
+                      <AnimatedNumber
+                        value={payoutOverview.pendingSummary.netPaise}
+                        formatter={(n) => formatInrIndian(Math.round(n))}
+                      />
+                    ) : (
+                      '—'
                     )}
                   </div>
-                </div>
-              )}
-
-              <Button type="submit" disabled={selectedStops.length < 2}>
-                Save Route & Fares
-              </Button>
-            </form>
-          </Card>
-
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Existing Routes ({routes.length})</h3>
-            {routes.length === 0 ? (
-              <EmptyState
-                title="No routes configured"
-                description="Add stops first, then link them with stop-to-stop fares above."
-              />
-            ) : (
-              <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
-                {routes.map((r) => (
-                  <Card key={r.id} subtle>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        gap: 'var(--space-2)',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <div>
-                        <div style={{ fontWeight: 700 }}>{r.name}</div>
-                        <div className="ui-muted">{r.stops.map((s) => s.name).join(' → ')}</div>
-                        <div className="ui-muted">
-                          {r.stopFares.length} stop fares configured · Min:{' '}
-                          {formatInrIndian(r.minFarePaise ?? operator?.minFarePaise ?? 10000)}
-                        </div>
-                      </div>
-                      <Badge tone={r.status === 'active' ? 'success' : 'neutral'}>{r.status}</Badge>
-                    </div>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </Card>
-        </>
-      )}
-
-      {activeTab === 'fleet' && (
-        <>
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Fleet Buses</h3>
-            <form onSubmit={(e) => void handleCreateBus(e)}>
-              <div className="ui-grid-form">
-                <TextField
-                  label="Reg No"
-                  value={busRegNo}
-                  onChange={(e) => setBusRegNo(e.target.value)}
-                  placeholder="KL08AB1234"
-                  required
-                />
-                <TextField
-                  label="Bus Name"
-                  value={busName}
-                  onChange={(e) => setBusName(e.target.value)}
-                  placeholder="Cruiser AC"
-                  required
-                />
-                <TextField
-                  label="Seats Total"
-                  type="number"
-                  min="1"
-                  max="200"
-                  value={busSeats}
-                  onChange={(e) => setBusSeats(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit">Add Bus</Button>
-            </form>
-            <div style={{ marginTop: 'var(--space-4)' }}>
-              <ResponsiveTable
-                rows={buses}
-                rowKey={(b) => b.id}
-                columns={[
-                  { header: 'Reg No', render: (b) => <strong>{b.regNo}</strong> },
-                  { header: 'Name', render: (b) => b.name },
-                  { header: 'Seats', render: (b) => b.seatsTotal },
-                  {
-                    header: 'Status',
-                    render: (b) => (
-                      <Badge tone={b.status === 'active' ? 'success' : 'neutral'}>{b.status}</Badge>
-                    ),
-                  },
-                ]}
-                empty={
-                  <EmptyState
-                    title="No buses in fleet"
-                    description="Register your first bus above to start scheduling trips."
-                  />
-                }
-              />
-            </div>
-          </Card>
-
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Add Driver</h3>
-            <form onSubmit={(e) => void handleCreateDriver(e)}>
-              <div className="ui-grid-form">
-                <TextField
-                  label="Driver Name"
-                  value={driverName}
-                  onChange={(e) => setDriverName(e.target.value)}
-                  required
-                />
-                <PhoneField
-                  label="Driver Phone"
-                  value={driverPhoneDigits}
-                  onChangeDigits={setDriverPhoneDigits}
-                  required
-                />
-                <TextField
-                  label="Password"
-                  type="password"
-                  value={driverPassword}
-                  onChange={(e) => setDriverPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit">Add Driver</Button>
-            </form>
-          </Card>
-
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Assign Driver to Bus</h3>
-            <form onSubmit={(e) => void handleAssignDriver(e)}>
-              <div className="ui-grid-form">
-                <SelectField
-                  label="Driver"
-                  value={assignDriverId}
-                  onChange={(e) => setAssignDriverId(e.target.value)}
-                  required
-                >
-                  <option value="">-- Select driver --</option>
-                  {drivers.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name ?? d.phone}
-                    </option>
-                  ))}
-                </SelectField>
-                <SelectField
-                  label="Bus"
-                  value={assignBusId}
-                  onChange={(e) => setAssignBusId(e.target.value)}
-                  required
-                >
-                  <option value="">-- Select bus --</option>
-                  {buses.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.regNo} ({b.name})
-                    </option>
-                  ))}
-                </SelectField>
-              </div>
-              <Button type="submit">Assign Driver</Button>
-            </form>
-            {assignments.length > 0 && (
-              <div style={{ marginTop: 'var(--space-3)' }}>
-                {assignments.map((a) => (
-                  <div key={a.id} className="ui-muted">
-                    {a.driverName ?? 'Driver'} → {a.busRegNo} (from{' '}
-                    {formatDateShort(a.activeFrom.slice(0, 10))})
+                  <div className="ui-muted">
+                    Next payout:{' '}
+                    {payoutOverview ? formatDateShort(payoutOverview.nextPayoutDate) : '—'}
                   </div>
-                ))}
+                </Card>
+                <Card>
+                  <div className="ui-muted">Recent Bookings</div>
+                  <div
+                    className="ui-tabular"
+                    style={{ fontSize: 'var(--text-2xl)', fontWeight: 700 }}
+                  >
+                    <AnimatedNumber value={recentBookings.length} />
+                  </div>
+                  <div style={{ marginTop: 'var(--space-1)' }}>
+                    <Button variant="secondary" onClick={() => setActiveTab('qr')}>
+                      <TicketCheck size={16} aria-hidden="true" />
+                      <span>Verify Ticket</span>
+                    </Button>
+                  </div>
+                </Card>
               </div>
-            )}
-          </Card>
-        </>
-      )}
 
-      {activeTab === 'qr' && (
-        <>
-          <Card>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-              <TicketCheck size={20} aria-hidden="true" color="var(--color-primary)" />
-              <h3 style={{ margin: 0 }}>Conductor Ticket Verification</h3>
-            </div>
-            <p className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
-              Enter the passenger&apos;s boarding code (e.g. TKT-ABCD-1234) or paste a scanned QR
-              link.
-            </p>
-            <form onSubmit={(e) => void handleVerifyTicket(e)}>
-              <div className="ui-grid-form">
-                <TextField
-                  label="Ticket Code or Scanned QR Value"
-                  value={verifyCode}
-                  onChange={(e) => setVerifyCode(e.target.value)}
-                  placeholder="TKT-XXXX-YYYY"
-                  required
-                />
-              </div>
-              <Button type="submit">Verify Boarding Pass</Button>
-            </form>
-
-            {verifyError && (
-              <div style={{ marginTop: 'var(--space-3)' }}>
-                <Banner tone="danger" title="Ticket verification failed">
-                  {verifyError}
-                </Banner>
-              </div>
-            )}
-
-            {verifiedTicket && (
-              <div style={{ marginTop: 'var(--space-3)' }}>
-                <Banner
-                  tone={verifiedTicket.validForBoarding ? 'success' : 'danger'}
-                  title={
-                    verifiedTicket.validForBoarding
-                      ? `VALID FOR BOARDING — ${verifiedTicket.ticketCode}`
-                      : `NOT VALID (${plainBookingStatus(verifiedTicket.status).toUpperCase()}) — ${verifiedTicket.ticketCode}`
+              <Card>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 'var(--space-2)',
+                    flexWrap: 'wrap',
+                    marginBottom: 'var(--space-3)',
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>Upcoming Departures</h3>
+                  <Button variant="secondary" onClick={() => setActiveTab('trips')}>
+                    Manage All Trips
+                  </Button>
+                </div>
+                <ResponsiveTable
+                  rows={todaysTrips}
+                  rowKey={(tr) => tr.id}
+                  columns={tripColumns}
+                  empty={
+                    <EmptyState
+                      title="No trips scheduled for today"
+                      description="Create a recurring schedule or generate upcoming 30-day trips."
+                      action={
+                        <Button variant="secondary" onClick={() => setActiveTab('trips')}>
+                          Go to Schedules
+                        </Button>
+                      }
+                    />
                   }
-                >
-                  <div>
-                    <strong>{verifiedTicket.passengerName}</strong> (
-                    {verifiedTicket.passengerPhoneMasked}) · {verifiedTicket.seatsCount} seat(s) ·{' '}
-                    <strong>{formatInrIndian(verifiedTicket.amountPaise)}</strong>
-                  </div>
-                  <div>
-                    {verifiedTicket.routeName} · Bus {verifiedTicket.busRegNo} ·{' '}
-                    {formatDateShort(verifiedTicket.serviceDate)}
-                  </div>
-                  <div>
-                    {verifiedTicket.boardingStopName} → {verifiedTicket.alightingStopName}
-                  </div>
-                </Banner>
-              </div>
-            )}
-          </Card>
+                />
+              </Card>
 
-          <Card>
-            <div
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 'var(--space-2)',
-                flexWrap: 'wrap',
-              }}
-            >
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                  <QrCode size={18} aria-hidden="true" color="var(--color-primary)" />
-                  <h3 style={{ margin: 0 }}>Bus & Route QR Stickers</h3>
-                </div>
-                <div className="ui-muted">
-                  Print and paste stickers inside buses or at stops. Rotating invalidates the
-                  previous sticker immediately.
-                </div>
-              </div>
-              {typeof window !== 'undefined' && (
-                <Button variant="secondary" onClick={() => window.print()}>
-                  <Printer size={16} aria-hidden="true" />
-                  <span>Print QR Posters</span>
-                </Button>
-              )}
-            </div>
-
-            <div style={{ marginTop: 'var(--space-3)', display: 'grid', gap: 'var(--space-3)' }}>
-              {buses.map((bus) => {
-                const tokenItem = qrTokens.find(
-                  (q) => q.targetType === 'bus' && q.busId === bus.id && q.qrPath,
-                );
-                const fullUrl =
-                  tokenItem?.qrPath && typeof window !== 'undefined'
-                    ? `${window.location.origin}${tokenItem.qrPath}`
-                    : (tokenItem?.qrPath ?? '');
-                return (
-                  <Card key={bus.id} subtle>
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 'var(--space-4)',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      {fullUrl ? (
-                        <div
-                          dangerouslySetInnerHTML={{ __html: renderQrSvg(fullUrl, 160) }}
-                          aria-label={`QR sticker for ${bus.regNo}`}
-                        />
-                      ) : (
-                        <div className="ui-muted">No active QR yet.</div>
-                      )}
-                      <div style={{ flex: 1, minWidth: '200px' }}>
-                        <div style={{ fontWeight: 700 }}>
-                          Bus {bus.regNo} ({bus.name})
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Recent Passenger Bookings</h3>
+                <ResponsiveTable
+                  rows={recentBookings}
+                  rowKey={(b) => b.id}
+                  columns={[
+                    {
+                      header: 'Passenger',
+                      render: (b) => (
+                        <div>
+                          <div style={{ fontWeight: 700 }}>{b.passengerName}</div>
+                          <div className="ui-muted">{b.passengerPhoneMasked}</div>
                         </div>
-                        {tokenItem?.qrPath && (
-                          <div className="ui-muted" style={{ wordBreak: 'break-all' }}>
-                            Scan URL:{' '}
-                            <a href={tokenItem.qrPath} target="_blank" rel="noreferrer">
-                              {fullUrl}
-                            </a>
+                      ),
+                    },
+                    {
+                      header: 'Ticket Code',
+                      render: (b) => (
+                        <span className="ui-tabular" style={{ fontWeight: 700 }}>
+                          {b.ticketCode}
+                        </span>
+                      ),
+                    },
+                    {
+                      header: 'Route & Stops',
+                      render: (b) => (
+                        <div>
+                          <div>{b.routeName}</div>
+                          <div className="ui-muted">
+                            {b.boardingStopName} → {b.alightingStopName}
                           </div>
-                        )}
-                        <div style={{ marginTop: 'var(--space-2)' }}>
-                          <Button
-                            variant="secondary"
-                            onClick={() =>
-                              setRotateTarget({
-                                targetType: 'bus',
-                                id: bus.id,
-                                label: `Bus ${bus.regNo}`,
-                              })
-                            }
-                          >
-                            {tokenItem ? 'Rotate Bus QR' : 'Issue Bus QR'}
-                          </Button>
                         </div>
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
+                      ),
+                    },
+                    {
+                      header: 'Seats / Fare',
+                      render: (b) => (
+                        <div>
+                          <span className="ui-tabular" style={{ fontWeight: 700 }}>
+                            {formatInrIndian(b.amountPaise)}
+                          </span>
+                          <div className="ui-muted">{b.seatsCount} seat(s)</div>
+                        </div>
+                      ),
+                    },
+                    {
+                      header: 'Status',
+                      render: (b) => (
+                        <StatusChip status={b.status} label={plainBookingStatus(b.status)} />
+                      ),
+                    },
+                  ]}
+                  empty={
+                    <EmptyState
+                      title="No bookings yet"
+                      description="Bookings made via search or bus QR stickers will appear here."
+                    />
+                  }
+                />
+              </Card>
+            </>
+          )}
 
-              {routes.map((route) => {
-                const tokenItem = qrTokens.find(
-                  (q) => q.targetType === 'route' && q.routeId === route.id && q.qrPath,
-                );
-                const fullUrl =
-                  tokenItem?.qrPath && typeof window !== 'undefined'
-                    ? `${window.location.origin}${tokenItem.qrPath}`
-                    : (tokenItem?.qrPath ?? '');
-                return (
-                  <Card key={route.id} subtle>
-                    <div
-                      style={{
-                        display: 'flex',
-                        gap: 'var(--space-4)',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                      }}
+          {activeTab === 'trips' && (
+            <>
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Create Recurring Daily Schedule</h3>
+                <form onSubmit={(e) => void handleCreateSchedule(e)}>
+                  <div className="ui-grid-form">
+                    <SelectField
+                      label="Route"
+                      value={schedRouteId}
+                      onChange={(e) => setSchedRouteId(e.target.value)}
+                      required
                     >
-                      {fullUrl ? (
-                        <div
-                          dangerouslySetInnerHTML={{ __html: renderQrSvg(fullUrl, 160) }}
-                          aria-label={`QR sticker for route ${route.name}`}
-                        />
-                      ) : (
-                        <div className="ui-muted">No route QR yet (optional).</div>
-                      )}
-                      <div style={{ flex: 1, minWidth: '200px' }}>
-                        <div style={{ fontWeight: 700 }}>Route: {route.name}</div>
-                        {tokenItem?.qrPath && (
-                          <div className="ui-muted" style={{ wordBreak: 'break-all' }}>
-                            Scan URL:{' '}
-                            <a href={tokenItem.qrPath} target="_blank" rel="noreferrer">
-                              {fullUrl}
-                            </a>
-                          </div>
-                        )}
-                        <div style={{ marginTop: 'var(--space-2)' }}>
-                          <Button
-                            variant="secondary"
-                            onClick={() =>
-                              setRotateTarget({
-                                targetType: 'route',
-                                id: route.id,
-                                label: `Route ${route.name}`,
-                              })
-                            }
-                          >
-                            {tokenItem ? 'Rotate Route QR' : 'Issue Route QR'}
-                          </Button>
-                        </div>
-                      </div>
-                    </div>
-                  </Card>
-                );
-              })}
-            </div>
-          </Card>
-        </>
-      )}
+                      <option value="">-- Select route --</option>
+                      {routes.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                    </SelectField>
+                    <SelectField
+                      label="Bus"
+                      value={schedBusId}
+                      onChange={(e) => setSchedBusId(e.target.value)}
+                      required
+                    >
+                      <option value="">-- Select bus --</option>
+                      {buses.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.regNo} ({b.name})
+                        </option>
+                      ))}
+                    </SelectField>
+                    <TextField
+                      label="Departure Time (IST)"
+                      type="time"
+                      value={schedTime}
+                      onChange={(e) => setSchedTime(e.target.value)}
+                      required
+                    />
+                    <TextField
+                      label="Base Full-Route Fare (₹)"
+                      type="number"
+                      min="0"
+                      value={schedFareRupees}
+                      onChange={(e) => setSchedFareRupees(e.target.value)}
+                      required
+                    />
+                    <TextField
+                      label="Active From"
+                      type="date"
+                      value={schedActiveFrom}
+                      onChange={(e) => setSchedActiveFrom(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit">Create Daily Schedule</Button>
+                </form>
 
-      {activeTab === 'map' && (
-        <Card>
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: 'var(--space-3)',
-              flexWrap: 'wrap',
-              gap: 'var(--space-2)',
-            }}
-          >
-            <div>
-              <h3 style={{ margin: 0 }}>Live Fleet Map (Read-Only)</h3>
-              <div className="ui-muted">Active in-progress buses: {fleetActive.length}</div>
-            </div>
-            <Button
-              variant="secondary"
-              onClick={() => void loadFleet().catch((err: Error) => setError(err.message))}
-            >
-              Refresh Positions
-            </Button>
-          </div>
-          <MapView
-            height="420px"
-            buses={fleetActive
-              .filter((f) => f.latestLocation !== null)
-              .map((f) => ({
-                id: f.tripId,
-                label: `${f.busRegNo} — ${f.routeName}`,
-                lat: f.latestLocation!.lat,
-                lng: f.latestLocation!.lng,
-                heading: f.latestLocation!.heading,
-              }))}
-          />
-        </Card>
-      )}
-
-      {activeTab === 'payouts' && (
-        <>
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Payouts & Pending Balance</h3>
-            {payoutOverview ? (
-              <>
-                <Banner tone="info" title="Settlement Overview">
-                  Pending unsettled net:{' '}
-                  <strong className="ui-tabular">
-                    {formatInrIndian(payoutOverview.pendingSummary.netPaise)}
-                  </strong>{' '}
-                  · Next scheduled payout:{' '}
-                  <strong>{formatDateShort(payoutOverview.nextPayoutDate)}</strong>
-                </Banner>
-                <div style={{ marginTop: 'var(--space-3)' }}>
+                <div style={{ marginTop: 'var(--space-4)' }}>
                   <ResponsiveTable
-                    rows={payoutOverview.items}
-                    rowKey={(p) => p.id}
+                    rows={schedules}
+                    rowKey={(s) => s.id}
                     columns={[
-                      {
-                        header: 'Period',
-                        render: (p) => `${p.periodStart} → ${p.periodEnd}`,
-                      },
-                      { header: 'Gross', render: (p) => formatInrIndian(p.grossPaise) },
-                      { header: 'Refunds', render: (p) => `-${formatInrIndian(p.refundsPaise)}` },
-                      {
-                        header: 'Commission',
-                        render: (p) => `-${formatInrIndian(p.commissionPaise)}`,
-                      },
-                      {
-                        header: 'Net',
-                        render: (p) => (
-                          <strong className="ui-tabular">{formatInrIndian(p.netPaise)}</strong>
-                        ),
-                      },
+                      { header: 'Route', render: (s) => <strong>{s.routeName}</strong> },
+                      { header: 'Bus', render: (s) => s.busRegNo },
+                      { header: 'IST Departure', render: (s) => s.departureTime },
+                      { header: 'Base Fare', render: (s) => formatInrIndian(s.farePaise) },
                       {
                         header: 'Status',
-                        render: (p) => (
-                          <Badge
-                            tone={
-                              p.status === 'paid'
-                                ? 'success'
-                                : p.status === 'failed'
-                                  ? 'danger'
-                                  : 'info'
-                            }
-                          >
-                            {p.status}
-                            {p.bankReference ? ` (${p.bankReference})` : ''}
+                        render: (s) => (
+                          <Badge tone={s.status === 'active' ? 'success' : 'neutral'}>
+                            {s.status}
                           </Badge>
-                        ),
-                      },
-                      {
-                        header: 'Statement',
-                        render: (p) => (
-                          <Button
-                            variant="secondary"
-                            onClick={() => {
-                              const tok = getAccessToken();
-                              void fetch(`/operator/payouts/${p.id}/statement.csv`, {
-                                headers: tok ? { authorization: `Bearer ${tok}` } : {},
-                              })
-                                .then((r) => r.blob())
-                                .then((blob) => {
-                                  const u = URL.createObjectURL(blob);
-                                  const a = document.createElement('a');
-                                  a.href = u;
-                                  a.download = `payout-${p.id}.csv`;
-                                  a.click();
-                                  URL.revokeObjectURL(u);
-                                });
-                            }}
-                          >
-                            Download CSV
-                          </Button>
                         ),
                       },
                     ]}
                     empty={
                       <EmptyState
-                        title="No payouts issued yet"
-                        description="Completed trips accrue in your pending balance until the weekly settlement run."
+                        title="No recurring schedules"
+                        description="Add a route and bus first, then create a daily schedule above."
                       />
                     }
                   />
                 </div>
-              </>
-            ) : (
-              <Skeleton variant="card" />
-            )}
-          </Card>
+              </Card>
 
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Default Cancellation & Refund Policy</h3>
-            <form onSubmit={(e) => void handleCreatePolicy(e)}>
-              <div className="ui-grid-form">
-                <TextField
-                  label="Policy Name"
-                  value={policyName}
-                  onChange={(e) => setPolicyName(e.target.value)}
-                  required
+              <Card>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 'var(--space-2)',
+                    flexWrap: 'wrap',
+                    marginBottom: 'var(--space-3)',
+                  }}
+                >
+                  <h3 style={{ margin: 0 }}>Upcoming Generated Trips ({trips.length})</h3>
+                  <Button variant="secondary" onClick={() => void handleGenerateTrips()}>
+                    Generate 30-Day Trips
+                  </Button>
+                </div>
+                <ResponsiveTable
+                  rows={trips}
+                  rowKey={(tr) => tr.id}
+                  columns={tripColumns}
+                  empty={
+                    <EmptyState
+                      title="No upcoming trips generated"
+                      description="Click Generate 30-Day Trips after creating your schedule."
+                    />
+                  }
                 />
-                <TextField
-                  label="Rules (hoursBefore:percent, descending, ending in 0)"
-                  value={policyRulesText}
-                  onChange={(e) => setPolicyRulesText(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit">Save as Default Policy</Button>
-            </form>
-            {policies.length > 0 && (
-              <div style={{ marginTop: 'var(--space-3)', display: 'grid', gap: 'var(--space-2)' }}>
-                {policies.map((p) => (
-                  <div key={p.id}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 'var(--space-2)',
-                        marginBottom: 'var(--space-1)',
-                      }}
-                    >
-                      <strong>{p.name}</strong>
-                      {p.isDefault && <Badge tone="success">Default</Badge>}
-                    </div>
-                    <RefundPolicyTable policy={{ name: p.name, rules: p.rules }} />
+              </Card>
+            </>
+          )}
+
+          {activeTab === 'routes' && (
+            <>
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Add Stop</h3>
+                <form onSubmit={(e) => void handleAddStop(e)}>
+                  <div className="ui-grid-form">
+                    <TextField
+                      label="Stop Name"
+                      value={stopName}
+                      onChange={(e) => setStopName(e.target.value)}
+                      placeholder="e.g. Thrissur"
+                      required
+                    />
+                    <TextField
+                      label="Latitude"
+                      value={stopLat}
+                      onChange={(e) => setStopLat(e.target.value)}
+                      required
+                    />
+                    <TextField
+                      label="Longitude"
+                      value={stopLng}
+                      onChange={(e) => setStopLng(e.target.value)}
+                      required
+                    />
                   </div>
-                ))}
+                  <Button type="submit">Add Stop</Button>
+                </form>
+              </Card>
+
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Create Route & Stop-to-Stop Fares</h3>
+                <form onSubmit={(e) => void handleCreateRoute(e)}>
+                  <div className="ui-grid-form">
+                    <TextField
+                      label="Route Name"
+                      value={routeName}
+                      onChange={(e) => setRouteName(e.target.value)}
+                      placeholder="e.g. Thrissur - Ernakulam"
+                      required
+                    />
+                    <TextField
+                      label="Route Min Charge (₹, optional)"
+                      type="number"
+                      min="0"
+                      placeholder={String((operator?.minFarePaise ?? 10000) / 100)}
+                      value={routeMinRupees}
+                      onChange={(e) => setRouteMinRupees(e.target.value)}
+                    />
+                    <SelectField
+                      label="Append Stop to Route"
+                      value=""
+                      onChange={(e) => addStopToBuilder(e.target.value)}
+                    >
+                      <option value="">-- Choose stop --</option>
+                      {stops.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </SelectField>
+                  </div>
+
+                  {selectedStops.length > 0 && (
+                    <div style={{ marginBottom: 'var(--space-3)' }}>
+                      <div style={{ fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                        Ordered Route Stops
+                      </div>
+                      <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
+                        {selectedStops.map((item, idx) => (
+                          <div
+                            key={item.stopId}
+                            style={{
+                              display: 'flex',
+                              gap: 'var(--space-2)',
+                              alignItems: 'center',
+                              flexWrap: 'wrap',
+                            }}
+                          >
+                            <span style={{ fontWeight: 600, minWidth: '160px' }}>
+                              {idx + 1}. {stopNameById.get(item.stopId) ?? item.stopId}
+                            </span>
+                            <input
+                              type="number"
+                              min="0"
+                              aria-label={`Offset minutes for ${stopNameById.get(item.stopId) ?? 'stop'}`}
+                              className="ui-input"
+                              style={{ width: '96px' }}
+                              value={item.offsetMinutesFromStart}
+                              onChange={(e) => {
+                                const next = [...selectedStops];
+                                next[idx] = {
+                                  stopId: item.stopId,
+                                  offsetMinutesFromStart: Number(e.target.value),
+                                };
+                                setSelectedStops(next);
+                              }}
+                            />
+                            <span className="ui-muted">min</span>
+                            <Button
+                              variant="ghost"
+                              onClick={() =>
+                                setSelectedStops(
+                                  selectedStops.filter((s) => s.stopId !== item.stopId),
+                                )
+                              }
+                            >
+                              Remove
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {selectedStops.length >= 2 && (
+                    <div style={{ marginBottom: 'var(--space-3)' }}>
+                      <div style={{ fontWeight: 700, marginBottom: 'var(--space-2)' }}>
+                        Stop-to-Stop Fares (₹, min ₹
+                        {routeMinRupees || (operator ? operator.minFarePaise / 100 : 100)})
+                      </div>
+                      <div className="ui-grid-form">
+                        {selectedStops.flatMap((from, i) =>
+                          selectedStops.slice(i + 1).map((to) => {
+                            const key = `${from.stopId}:${to.stopId}`;
+                            return (
+                              <TextField
+                                key={key}
+                                label={`${stopNameById.get(from.stopId) ?? ''} → ${stopNameById.get(to.stopId) ?? ''} (₹)`}
+                                type="number"
+                                min="0"
+                                placeholder={String((operator?.minFarePaise ?? 10000) / 100)}
+                                value={fareMatrixRupees[key] ?? ''}
+                                onChange={(e) =>
+                                  setFareMatrixRupees({
+                                    ...fareMatrixRupees,
+                                    [key]: e.target.value,
+                                  })
+                                }
+                              />
+                            );
+                          }),
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  <Button type="submit" disabled={selectedStops.length < 2}>
+                    Save Route & Fares
+                  </Button>
+                </form>
+              </Card>
+
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Existing Routes ({routes.length})</h3>
+                {routes.length === 0 ? (
+                  <EmptyState
+                    title="No routes configured"
+                    description="Add stops first, then link them with stop-to-stop fares above."
+                  />
+                ) : (
+                  <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
+                    {routes.map((r) => (
+                      <Card key={r.id} subtle>
+                        <div
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            gap: 'var(--space-2)',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <div>
+                            <div style={{ fontWeight: 700 }}>{r.name}</div>
+                            <div className="ui-muted">{r.stops.map((s) => s.name).join(' → ')}</div>
+                            <div className="ui-muted">
+                              {r.stopFares.length} stop fares configured · Min:{' '}
+                              {formatInrIndian(r.minFarePaise ?? operator?.minFarePaise ?? 10000)}
+                            </div>
+                          </div>
+                          <Badge tone={r.status === 'active' ? 'success' : 'neutral'}>
+                            {r.status}
+                          </Badge>
+                        </div>
+                      </Card>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </>
+          )}
+
+          {activeTab === 'fleet' && (
+            <>
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Fleet Buses</h3>
+                <form onSubmit={(e) => void handleCreateBus(e)}>
+                  <div className="ui-grid-form">
+                    <TextField
+                      label="Reg No"
+                      value={busRegNo}
+                      onChange={(e) => setBusRegNo(e.target.value)}
+                      placeholder="KL08AB1234"
+                      required
+                    />
+                    <TextField
+                      label="Bus Name"
+                      value={busName}
+                      onChange={(e) => setBusName(e.target.value)}
+                      placeholder="Cruiser AC"
+                      required
+                    />
+                    <TextField
+                      label="Seats Total"
+                      type="number"
+                      min="1"
+                      max="200"
+                      value={busSeats}
+                      onChange={(e) => setBusSeats(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit">Add Bus</Button>
+                </form>
+                <div style={{ marginTop: 'var(--space-4)' }}>
+                  <ResponsiveTable
+                    rows={buses}
+                    rowKey={(b) => b.id}
+                    columns={[
+                      { header: 'Reg No', render: (b) => <strong>{b.regNo}</strong> },
+                      { header: 'Name', render: (b) => b.name },
+                      { header: 'Seats', render: (b) => b.seatsTotal },
+                      {
+                        header: 'Status',
+                        render: (b) => (
+                          <Badge tone={b.status === 'active' ? 'success' : 'neutral'}>
+                            {b.status}
+                          </Badge>
+                        ),
+                      },
+                    ]}
+                    empty={
+                      <EmptyState
+                        title="No buses in fleet"
+                        description="Register your first bus above to start scheduling trips."
+                      />
+                    }
+                  />
+                </div>
+              </Card>
+
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Add Driver</h3>
+                <form onSubmit={(e) => void handleCreateDriver(e)}>
+                  <div className="ui-grid-form">
+                    <TextField
+                      label="Driver Name"
+                      value={driverName}
+                      onChange={(e) => setDriverName(e.target.value)}
+                      required
+                    />
+                    <PhoneField
+                      label="Driver Phone"
+                      value={driverPhoneDigits}
+                      onChangeDigits={setDriverPhoneDigits}
+                      required
+                    />
+                    <TextField
+                      label="Password"
+                      type="password"
+                      value={driverPassword}
+                      onChange={(e) => setDriverPassword(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit">Add Driver</Button>
+                </form>
+              </Card>
+
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Assign Driver to Bus</h3>
+                <form onSubmit={(e) => void handleAssignDriver(e)}>
+                  <div className="ui-grid-form">
+                    <SelectField
+                      label="Driver"
+                      value={assignDriverId}
+                      onChange={(e) => setAssignDriverId(e.target.value)}
+                      required
+                    >
+                      <option value="">-- Select driver --</option>
+                      {drivers.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name ?? d.phone}
+                        </option>
+                      ))}
+                    </SelectField>
+                    <SelectField
+                      label="Bus"
+                      value={assignBusId}
+                      onChange={(e) => setAssignBusId(e.target.value)}
+                      required
+                    >
+                      <option value="">-- Select bus --</option>
+                      {buses.map((b) => (
+                        <option key={b.id} value={b.id}>
+                          {b.regNo} ({b.name})
+                        </option>
+                      ))}
+                    </SelectField>
+                  </div>
+                  <Button type="submit">Assign Driver</Button>
+                </form>
+                {assignments.length > 0 && (
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    {assignments.map((a) => (
+                      <div key={a.id} className="ui-muted">
+                        {a.driverName ?? 'Driver'} → {a.busRegNo} (from{' '}
+                        {formatDateShort(a.activeFrom.slice(0, 10))})
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </>
+          )}
+
+          {activeTab === 'qr' && (
+            <>
+              <Card>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                  <TicketCheck size={20} aria-hidden="true" color="var(--color-primary)" />
+                  <h3 style={{ margin: 0 }}>Conductor Ticket Verification</h3>
+                </div>
+                <p className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+                  Enter the passenger&apos;s boarding code (e.g. TKT-ABCD-1234) or paste a scanned
+                  QR link.
+                </p>
+                <form onSubmit={(e) => void handleVerifyTicket(e)}>
+                  <div className="ui-grid-form">
+                    <TextField
+                      label="Ticket Code or Scanned QR Value"
+                      value={verifyCode}
+                      onChange={(e) => setVerifyCode(e.target.value)}
+                      placeholder="TKT-XXXX-YYYY"
+                      required
+                    />
+                  </div>
+                  <Button type="submit">Verify Boarding Pass</Button>
+                </form>
+
+                {verifyError && (
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    <Banner tone="danger" title="Ticket verification failed">
+                      {verifyError}
+                    </Banner>
+                  </div>
+                )}
+
+                {verifiedTicket && (
+                  <div style={{ marginTop: 'var(--space-3)' }}>
+                    <Banner
+                      tone={verifiedTicket.validForBoarding ? 'success' : 'danger'}
+                      title={
+                        verifiedTicket.validForBoarding
+                          ? `VALID FOR BOARDING · ${verifiedTicket.ticketCode}`
+                          : `NOT VALID (${plainBookingStatus(verifiedTicket.status).toUpperCase()}) · ${verifiedTicket.ticketCode}`
+                      }
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 'var(--space-3)',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div>
+                          <div>
+                            <strong>{verifiedTicket.passengerName}</strong> (
+                            {verifiedTicket.passengerPhoneMasked}) · {verifiedTicket.seatsCount}{' '}
+                            seat(s) · <strong>{formatInrIndian(verifiedTicket.amountPaise)}</strong>
+                          </div>
+                          <div>
+                            {verifiedTicket.routeName} · Bus {verifiedTicket.busRegNo} ·{' '}
+                            {formatDateShort(verifiedTicket.serviceDate)}
+                          </div>
+                          <div>
+                            {verifiedTicket.boardingStopName} → {verifiedTicket.alightingStopName}
+                          </div>
+                        </div>
+                        {verifiedTicket.validForBoarding && (
+                          <ConductorStampSvg label={verifiedTicket.ticketCode} />
+                        )}
+                      </div>
+                    </Banner>
+                  </div>
+                )}
+              </Card>
+
+              <Card>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 'var(--space-2)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+                      <QrCode size={18} aria-hidden="true" color="var(--color-primary)" />
+                      <h3 style={{ margin: 0 }}>Bus & Route QR Stickers</h3>
+                    </div>
+                    <div className="ui-muted">
+                      Print and paste stickers inside buses or at stops. Rotating invalidates the
+                      previous sticker immediately.
+                    </div>
+                  </div>
+                  {typeof window !== 'undefined' && (
+                    <Button variant="secondary" onClick={() => window.print()}>
+                      <Printer size={16} aria-hidden="true" />
+                      <span>Print QR Posters</span>
+                    </Button>
+                  )}
+                </div>
+
+                <div
+                  style={{ marginTop: 'var(--space-3)', display: 'grid', gap: 'var(--space-3)' }}
+                >
+                  {buses.map((bus) => {
+                    const tokenItem = qrTokens.find(
+                      (q) => q.targetType === 'bus' && q.busId === bus.id && q.qrPath,
+                    );
+                    const fullUrl =
+                      tokenItem?.qrPath && typeof window !== 'undefined'
+                        ? `${window.location.origin}${tokenItem.qrPath}`
+                        : (tokenItem?.qrPath ?? '');
+                    return (
+                      <Card key={bus.id} subtle>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 'var(--space-4)',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          {fullUrl ? (
+                            <div
+                              dangerouslySetInnerHTML={{ __html: renderQrSvg(fullUrl, 160) }}
+                              aria-label={`QR sticker for ${bus.regNo}`}
+                            />
+                          ) : (
+                            <div className="ui-muted">No active QR yet.</div>
+                          )}
+                          <div style={{ flex: 1, minWidth: '200px' }}>
+                            <div style={{ fontWeight: 700 }}>
+                              Bus {bus.regNo} ({bus.name})
+                            </div>
+                            {tokenItem?.qrPath && (
+                              <div className="ui-muted" style={{ wordBreak: 'break-all' }}>
+                                Scan URL:{' '}
+                                <a href={tokenItem.qrPath} target="_blank" rel="noreferrer">
+                                  {fullUrl}
+                                </a>
+                              </div>
+                            )}
+                            <div style={{ marginTop: 'var(--space-2)' }}>
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  setRotateTarget({
+                                    targetType: 'bus',
+                                    id: bus.id,
+                                    label: `Bus ${bus.regNo}`,
+                                  })
+                                }
+                              >
+                                {tokenItem ? 'Rotate Bus QR' : 'Issue Bus QR'}
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+
+                  {routes.map((route) => {
+                    const tokenItem = qrTokens.find(
+                      (q) => q.targetType === 'route' && q.routeId === route.id && q.qrPath,
+                    );
+                    const fullUrl =
+                      tokenItem?.qrPath && typeof window !== 'undefined'
+                        ? `${window.location.origin}${tokenItem.qrPath}`
+                        : (tokenItem?.qrPath ?? '');
+                    return (
+                      <Card key={route.id} subtle>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: 'var(--space-4)',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          {fullUrl ? (
+                            <div
+                              dangerouslySetInnerHTML={{ __html: renderQrSvg(fullUrl, 160) }}
+                              aria-label={`QR sticker for route ${route.name}`}
+                            />
+                          ) : (
+                            <div className="ui-muted">No route QR yet (optional).</div>
+                          )}
+                          <div style={{ flex: 1, minWidth: '200px' }}>
+                            <div style={{ fontWeight: 700 }}>Route: {route.name}</div>
+                            {tokenItem?.qrPath && (
+                              <div className="ui-muted" style={{ wordBreak: 'break-all' }}>
+                                Scan URL:{' '}
+                                <a href={tokenItem.qrPath} target="_blank" rel="noreferrer">
+                                  {fullUrl}
+                                </a>
+                              </div>
+                            )}
+                            <div style={{ marginTop: 'var(--space-2)' }}>
+                              <Button
+                                variant="secondary"
+                                onClick={() =>
+                                  setRotateTarget({
+                                    targetType: 'route',
+                                    id: route.id,
+                                    label: `Route ${route.name}`,
+                                  })
+                                }
+                              >
+                                {tokenItem ? 'Rotate Route QR' : 'Issue Route QR'}
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+              </Card>
+            </>
+          )}
+
+          {activeTab === 'map' && (
+            <Card>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: 'var(--space-3)',
+                  flexWrap: 'wrap',
+                  gap: 'var(--space-2)',
+                }}
+              >
+                <div>
+                  <h3 style={{ margin: 0 }}>Live Fleet Map (Read-Only)</h3>
+                  <div className="ui-muted">Active in-progress buses: {fleetActive.length}</div>
+                </div>
+                <Button
+                  variant="secondary"
+                  onClick={() => void loadFleet().catch((err: Error) => setError(err.message))}
+                >
+                  Refresh Positions
+                </Button>
               </div>
-            )}
-          </Card>
+              <MapView
+                height="420px"
+                buses={fleetActive
+                  .filter((f) => f.latestLocation !== null)
+                  .map((f) => ({
+                    id: f.tripId,
+                    label: `${f.busRegNo} — ${f.routeName}`,
+                    lat: f.latestLocation!.lat,
+                    lng: f.latestLocation!.lng,
+                    heading: f.latestLocation!.heading,
+                  }))}
+              />
+            </Card>
+          )}
+
+          {activeTab === 'payouts' && (
+            <>
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Payouts & Pending Balance</h3>
+                {payoutOverview ? (
+                  <>
+                    <Banner tone="info" title="Settlement Overview">
+                      Pending unsettled net:{' '}
+                      <strong className="ui-tabular">
+                        {formatInrIndian(payoutOverview.pendingSummary.netPaise)}
+                      </strong>{' '}
+                      · Next scheduled payout:{' '}
+                      <strong>{formatDateShort(payoutOverview.nextPayoutDate)}</strong>
+                    </Banner>
+                    <div style={{ marginTop: 'var(--space-3)' }}>
+                      <ResponsiveTable
+                        rows={payoutOverview.items}
+                        rowKey={(p) => p.id}
+                        columns={[
+                          {
+                            header: 'Period',
+                            render: (p) => `${p.periodStart} → ${p.periodEnd}`,
+                          },
+                          { header: 'Gross', render: (p) => formatInrIndian(p.grossPaise) },
+                          {
+                            header: 'Refunds',
+                            render: (p) => `-${formatInrIndian(p.refundsPaise)}`,
+                          },
+                          {
+                            header: 'Commission',
+                            render: (p) => `-${formatInrIndian(p.commissionPaise)}`,
+                          },
+                          {
+                            header: 'Net',
+                            render: (p) => (
+                              <strong className="ui-tabular">{formatInrIndian(p.netPaise)}</strong>
+                            ),
+                          },
+                          {
+                            header: 'Status',
+                            render: (p) => (
+                              <Badge
+                                tone={
+                                  p.status === 'paid'
+                                    ? 'success'
+                                    : p.status === 'failed'
+                                      ? 'danger'
+                                      : 'info'
+                                }
+                              >
+                                {p.status}
+                                {p.bankReference ? ` (${p.bankReference})` : ''}
+                              </Badge>
+                            ),
+                          },
+                          {
+                            header: 'Statement',
+                            render: (p) => (
+                              <Button
+                                variant="secondary"
+                                onClick={() => {
+                                  const tok = getAccessToken();
+                                  void fetch(`/operator/payouts/${p.id}/statement.csv`, {
+                                    headers: tok ? { authorization: `Bearer ${tok}` } : {},
+                                  })
+                                    .then((r) => r.blob())
+                                    .then((blob) => {
+                                      const u = URL.createObjectURL(blob);
+                                      const a = document.createElement('a');
+                                      a.href = u;
+                                      a.download = `payout-${p.id}.csv`;
+                                      a.click();
+                                      URL.revokeObjectURL(u);
+                                    });
+                                }}
+                              >
+                                Download CSV
+                              </Button>
+                            ),
+                          },
+                        ]}
+                        empty={
+                          <EmptyState
+                            title="No payouts issued yet"
+                            description="Completed trips accrue in your pending balance until the weekly settlement run."
+                          />
+                        }
+                      />
+                    </div>
+                  </>
+                ) : (
+                  <Skeleton variant="card" />
+                )}
+              </Card>
+
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Default Cancellation & Refund Policy</h3>
+                <form onSubmit={(e) => void handleCreatePolicy(e)}>
+                  <div className="ui-grid-form">
+                    <TextField
+                      label="Policy Name"
+                      value={policyName}
+                      onChange={(e) => setPolicyName(e.target.value)}
+                      required
+                    />
+                    <TextField
+                      label="Rules (hoursBefore:percent, descending, ending in 0)"
+                      value={policyRulesText}
+                      onChange={(e) => setPolicyRulesText(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <Button type="submit">Save as Default Policy</Button>
+                </form>
+                {policies.length > 0 && (
+                  <div
+                    style={{ marginTop: 'var(--space-3)', display: 'grid', gap: 'var(--space-2)' }}
+                  >
+                    {policies.map((p) => (
+                      <div key={p.id}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 'var(--space-2)',
+                            marginBottom: 'var(--space-1)',
+                          }}
+                        >
+                          <strong>{p.name}</strong>
+                          {p.isDefault && <Badge tone="success">Default</Badge>}
+                        </div>
+                        <RefundPolicyTable policy={{ name: p.name, rules: p.rules }} />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </>
+          )}
         </>
       )}
 

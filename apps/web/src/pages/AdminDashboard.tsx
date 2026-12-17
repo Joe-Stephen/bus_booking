@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { apiRequest, getAccessToken, setAccessToken } from '../api';
 import { formatDateShort, formatInrIndian, formatTime12h, t } from '../i18n';
 import {
+  AnimatedNumber,
   Badge,
   Banner,
   Button,
@@ -347,16 +348,18 @@ export function AdminDashboard() {
 
   if (!user) {
     return (
-      <section>
-        <Card>
+      <section className="ui-stack">
+        <div className="ui-dispatch-board">
           <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-            <ShieldCheck size={22} aria-hidden="true" color="var(--color-primary)" />
+            <ShieldCheck size={22} aria-hidden="true" color="var(--color-sunlight-bg)" />
             <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>Super Admin Portal Login</h2>
           </div>
-          <p className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+          <p style={{ margin: 'var(--space-1) 0 0', opacity: 0.9, fontSize: 'var(--text-sm)' }}>
             Manage operator onboarding, payouts, ledger reconciliation, and platform audit logs.
           </p>
+        </div>
 
+        <Card>
           {error && <Banner tone="danger">{error}</Banner>}
 
           <form onSubmit={(e) => void handleLogin(e)}>
@@ -387,8 +390,8 @@ export function AdminDashboard() {
   }
 
   return (
-    <section>
-      <Card>
+    <section className="ui-stack">
+      <div className="ui-dispatch-board">
         <div
           style={{
             display: 'flex',
@@ -399,16 +402,18 @@ export function AdminDashboard() {
           }}
         >
           <div>
-            <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>
-              Super Admin — Payouts & Platform Health
-            </h2>
+            <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>Super Admin Console</h2>
+            <div style={{ marginTop: '4px', opacity: 0.9, fontSize: 'var(--text-sm)' }}>
+              Platform payouts, ledger reconciliation, and operator governance
+            </div>
             <div
               className="ui-row-actions"
               style={{ marginTop: 'var(--space-2)', alignItems: 'center' }}
             >
               {recon && (
                 <Badge tone={recon.mismatchCount === 0 ? 'success' : 'danger'}>
-                  Recon: {recon.totalPaymentsChecked} payments · {recon.mismatchCount} mismatches
+                  Recon: <AnimatedNumber value={recon.totalPaymentsChecked} /> payments ·{' '}
+                  {recon.mismatchCount} mismatches
                 </Badge>
               )}
               {integrity && (
@@ -420,20 +425,37 @@ export function AdminDashboard() {
           </div>
 
           <div className="ui-row-actions">
-            <Button variant="secondary" onClick={() => void loadData()} loading={loading}>
+            <Button
+              variant="secondary"
+              onClick={() => void loadData()}
+              loading={loading}
+              style={{
+                background: 'rgba(255,255,255,0.14)',
+                borderColor: 'rgba(255,255,255,0.34)',
+                color: '#ffffff',
+              }}
+            >
               <RefreshCw size={16} aria-hidden="true" />
               <span>Refresh</span>
             </Button>
-            <Button onClick={() => void handleGenerateDrafts()} loading={actionBusy}>
+            <Button sunlight onClick={() => void handleGenerateDrafts()} loading={actionBusy}>
               Generate Payout Drafts
             </Button>
-            <Button variant="ghost" onClick={() => void handleLogout()}>
+            <Button
+              variant="secondary"
+              onClick={() => void handleLogout()}
+              style={{
+                background: 'rgba(255,255,255,0.08)',
+                borderColor: 'rgba(255,255,255,0.24)',
+                color: '#ffffff',
+              }}
+            >
               <LogOut size={16} aria-hidden="true" />
               <span>{t('common.logout')}</span>
             </Button>
           </div>
         </div>
-      </Card>
+      </div>
 
       {error && <Banner tone="danger">{error}</Banner>}
       <Toast message={notice} tone="success" onClose={() => setNotice(null)} />
@@ -450,348 +472,358 @@ export function AdminDashboard() {
         ]}
       />
 
-      {loading && payouts.length === 0 && <Skeleton variant="card" />}
+      {loading && payouts.length === 0 ? (
+        <Skeleton variant="card" />
+      ) : (
+        <>
+          {activeTab === 'payouts' && (
+            <Card>
+              <h3 style={{ marginTop: 0 }}>Payout Queue ({payouts.length})</h3>
+              <ResponsiveTable
+                rows={payouts}
+                rowKey={(p) => p.id}
+                columns={[
+                  {
+                    header: 'Operator & Period',
+                    render: (p) => (
+                      <div>
+                        <div style={{ fontWeight: 700 }}>{p.operatorName}</div>
+                        <div className="ui-muted">
+                          {p.periodStart} → {p.periodEnd}
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    header: 'Gross / Refunds',
+                    render: (p) => (
+                      <div className="ui-tabular">
+                        <div>{formatInrIndian(p.grossPaise)}</div>
+                        <div className="ui-muted">-{formatInrIndian(p.refundsPaise)} refunds</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    header: 'Commission / Fee',
+                    render: (p) => (
+                      <div className="ui-tabular">
+                        <div>-{formatInrIndian(p.commissionPaise)} comm</div>
+                        <div className="ui-muted">-{formatInrIndian(p.gatewayFeePaise)} fee</div>
+                      </div>
+                    ),
+                  },
+                  {
+                    header: 'Net',
+                    render: (p) => (
+                      <strong className="ui-tabular">{formatInrIndian(p.netPaise)}</strong>
+                    ),
+                  },
+                  {
+                    header: 'Status',
+                    render: (p) => (
+                      <div>
+                        <Badge
+                          tone={
+                            p.status === 'paid'
+                              ? 'success'
+                              : p.status === 'failed'
+                                ? 'danger'
+                                : p.status === 'approved'
+                                  ? 'warning'
+                                  : 'info'
+                          }
+                        >
+                          {p.status}
+                        </Badge>
+                        {p.bankReference && <div className="ui-muted">UTR: {p.bankReference}</div>}
+                        {p.failureReason && <div className="ui-error-text">{p.failureReason}</div>}
+                      </div>
+                    ),
+                  },
+                  {
+                    header: 'Actions',
+                    render: (p) => (
+                      <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
+                        <Button variant="secondary" onClick={() => void openStatement(p.id)}>
+                          Statement
+                        </Button>
+                        <Button variant="secondary" onClick={() => void downloadCsv(p.id)}>
+                          <FileSpreadsheet size={16} aria-hidden="true" />
+                          <span>CSV</span>
+                        </Button>
+                        {p.status === 'draft' && p.netPaise > 0 && (
+                          <Button onClick={() => setConfirmApprove(p)}>Approve</Button>
+                        )}
+                        {p.status === 'approved' && (
+                          <>
+                            <input
+                              placeholder="UTR / Bank Ref"
+                              aria-label={`UTR for ${p.operatorName}`}
+                              className="ui-input"
+                              style={{ width: '140px' }}
+                              value={bankRefInput[p.id] ?? ''}
+                              onChange={(e) =>
+                                setBankRefInput({ ...bankRefInput, [p.id]: e.target.value })
+                              }
+                            />
+                            <Button onClick={() => setConfirmMarkPaid(p)}>Mark Paid</Button>
+                            <Button variant="danger" onClick={() => setFailTarget(p)}>
+                              Mark Failed
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    ),
+                  },
+                ]}
+                empty={
+                  <EmptyState
+                    title="No payouts in queue"
+                    description="Click Generate Payout Drafts once completed trips have unsettled ledger entries."
+                  />
+                }
+              />
+            </Card>
+          )}
 
-      {activeTab === 'payouts' && (
-        <Card>
-          <h3 style={{ marginTop: 0 }}>Payout Queue ({payouts.length})</h3>
-          <ResponsiveTable
-            rows={payouts}
-            rowKey={(p) => p.id}
-            columns={[
-              {
-                header: 'Operator & Period',
-                render: (p) => (
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{p.operatorName}</div>
-                    <div className="ui-muted">
-                      {p.periodStart} → {p.periodEnd}
-                    </div>
+          {activeTab === 'operators' && (
+            <>
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Onboard New Bus Operator</h3>
+                <form onSubmit={(e) => void handleCreateOperator(e)}>
+                  <div className="ui-grid-form">
+                    <TextField
+                      label="Operator Name"
+                      value={opName}
+                      onChange={(e) => setOpName(e.target.value)}
+                      placeholder="Malabar Express Travels"
+                      required
+                    />
+                    <TextField
+                      label="Slug (lowercase-kebab)"
+                      value={opSlug}
+                      onChange={(e) => setOpSlug(e.target.value)}
+                      placeholder="malabar-express"
+                      required
+                    />
+                    <TextField
+                      label="Commission (%)"
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      max="50"
+                      value={opCommissionPct}
+                      onChange={(e) => setOpCommissionPct(e.target.value)}
+                      required
+                    />
+                    <TextField
+                      label="Minimum Fare (₹)"
+                      type="number"
+                      min="0"
+                      value={opMinFareRupees}
+                      onChange={(e) => setOpMinFareRupees(e.target.value)}
+                      required
+                    />
+                    <SelectField
+                      label="Gateway Fee Bearer"
+                      value={opFeeBearer}
+                      onChange={(e) => setOpFeeBearer(e.target.value as 'platform' | 'operator')}
+                    >
+                      <option value="platform">Platform pays</option>
+                      <option value="operator">Operator pays</option>
+                    </SelectField>
+                    <TextField
+                      label="Admin Full Name"
+                      value={opAdminName}
+                      onChange={(e) => setOpAdminName(e.target.value)}
+                      required
+                    />
+                    <PhoneField
+                      label="Admin Mobile Number"
+                      value={opAdminPhoneDigits}
+                      onChangeDigits={setOpAdminPhoneDigits}
+                      required
+                    />
+                    <TextField
+                      label="Admin Initial Password"
+                      type="password"
+                      value={opAdminPassword}
+                      onChange={(e) => setOpAdminPassword(e.target.value)}
+                      required
+                    />
                   </div>
-                ),
-              },
-              {
-                header: 'Gross / Refunds',
-                render: (p) => (
-                  <div className="ui-tabular">
-                    <div>{formatInrIndian(p.grossPaise)}</div>
-                    <div className="ui-muted">-{formatInrIndian(p.refundsPaise)} refunds</div>
-                  </div>
-                ),
-              },
-              {
-                header: 'Commission / Fee',
-                render: (p) => (
-                  <div className="ui-tabular">
-                    <div>-{formatInrIndian(p.commissionPaise)} comm</div>
-                    <div className="ui-muted">-{formatInrIndian(p.gatewayFeePaise)} fee</div>
-                  </div>
-                ),
-              },
-              {
-                header: 'Net',
-                render: (p) => (
-                  <strong className="ui-tabular">{formatInrIndian(p.netPaise)}</strong>
-                ),
-              },
-              {
-                header: 'Status',
-                render: (p) => (
-                  <div>
-                    <Badge
-                      tone={
-                        p.status === 'paid'
-                          ? 'success'
-                          : p.status === 'failed'
-                            ? 'danger'
-                            : p.status === 'approved'
-                              ? 'warning'
-                              : 'info'
+                  <Button type="submit" loading={actionBusy}>
+                    Create Operator & Admin
+                  </Button>
+                </form>
+              </Card>
+
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Registered Operators ({operators.length})</h3>
+                <ResponsiveTable
+                  rows={operators}
+                  rowKey={(op) => op.id}
+                  columns={[
+                    {
+                      header: 'Operator',
+                      render: (op) => (
+                        <div>
+                          <div style={{ fontWeight: 700 }}>{op.name}</div>
+                          <div className="ui-muted">{op.slug}</div>
+                        </div>
+                      ),
+                    },
+                    {
+                      header: 'Commercials',
+                      render: (op) => (
+                        <div>
+                          <div>{(op.commissionBps / 100).toFixed(1)}% comm</div>
+                          <div className="ui-muted">
+                            Min {formatInrIndian(op.minFarePaise)} · Fee: {op.gatewayFeeBearer}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      header: 'Status',
+                      render: (op) => (
+                        <Badge tone={op.status === 'active' ? 'success' : 'neutral'}>
+                          {op.status}
+                        </Badge>
+                      ),
+                    },
+                  ]}
+                  empty={
+                    <EmptyState
+                      title="No operators onboarded yet"
+                      description="Create your first bus operator account using the form above."
+                    />
+                  }
+                />
+              </Card>
+            </>
+          )}
+
+          {activeTab === 'health' && (
+            <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Payment & Ledger Reconciliation</h3>
+                {recon ? (
+                  <Banner tone={recon.mismatchCount === 0 ? 'success' : 'danger'}>
+                    Checked <strong>{recon.totalPaymentsChecked}</strong> payment records —{' '}
+                    <strong>{recon.mismatchCount}</strong> mismatch(es) detected.
+                  </Banner>
+                ) : (
+                  <Skeleton variant="line" />
+                )}
+              </Card>
+
+              <Card>
+                <h3 style={{ marginTop: 0 }}>Database Integrity Audit</h3>
+                {integrity ? (
+                  <>
+                    <Banner
+                      tone={integrity.clean ? 'success' : 'danger'}
+                      title={
+                        integrity.clean
+                          ? 'All integrity invariants passed'
+                          : `${integrity.issueCount} integrity issue(s) found`
                       }
                     >
-                      {p.status}
-                    </Badge>
-                    {p.bankReference && <div className="ui-muted">UTR: {p.bankReference}</div>}
-                    {p.failureReason && <div className="ui-error-text">{p.failureReason}</div>}
-                  </div>
-                ),
-              },
-              {
-                header: 'Actions',
-                render: (p) => (
-                  <div style={{ display: 'flex', gap: 'var(--space-2)', flexWrap: 'wrap' }}>
-                    <Button variant="secondary" onClick={() => void openStatement(p.id)}>
-                      Statement
-                    </Button>
-                    <Button variant="secondary" onClick={() => void downloadCsv(p.id)}>
-                      <FileSpreadsheet size={16} aria-hidden="true" />
-                      <span>CSV</span>
-                    </Button>
-                    {p.status === 'draft' && p.netPaise > 0 && (
-                      <Button onClick={() => setConfirmApprove(p)}>Approve</Button>
-                    )}
-                    {p.status === 'approved' && (
-                      <>
-                        <input
-                          placeholder="UTR / Bank Ref"
-                          aria-label={`UTR for ${p.operatorName}`}
-                          className="ui-input"
-                          style={{ width: '140px' }}
-                          value={bankRefInput[p.id] ?? ''}
-                          onChange={(e) =>
-                            setBankRefInput({ ...bankRefInput, [p.id]: e.target.value })
-                          }
-                        />
-                        <Button onClick={() => setConfirmMarkPaid(p)}>Mark Paid</Button>
-                        <Button variant="danger" onClick={() => setFailTarget(p)}>
-                          Mark Failed
-                        </Button>
-                      </>
-                    )}
-                  </div>
-                ),
-              },
-            ]}
-            empty={
-              <EmptyState
-                title="No payouts in queue"
-                description="Click Generate Payout Drafts once completed trips have unsettled ledger entries."
-              />
-            }
-          />
-        </Card>
-      )}
-
-      {activeTab === 'operators' && (
-        <>
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Onboard New Bus Operator</h3>
-            <form onSubmit={(e) => void handleCreateOperator(e)}>
-              <div className="ui-grid-form">
-                <TextField
-                  label="Operator Name"
-                  value={opName}
-                  onChange={(e) => setOpName(e.target.value)}
-                  placeholder="Malabar Express Travels"
-                  required
-                />
-                <TextField
-                  label="Slug (lowercase-kebab)"
-                  value={opSlug}
-                  onChange={(e) => setOpSlug(e.target.value)}
-                  placeholder="malabar-express"
-                  required
-                />
-                <TextField
-                  label="Commission (%)"
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  max="50"
-                  value={opCommissionPct}
-                  onChange={(e) => setOpCommissionPct(e.target.value)}
-                  required
-                />
-                <TextField
-                  label="Minimum Fare (₹)"
-                  type="number"
-                  min="0"
-                  value={opMinFareRupees}
-                  onChange={(e) => setOpMinFareRupees(e.target.value)}
-                  required
-                />
-                <SelectField
-                  label="Gateway Fee Bearer"
-                  value={opFeeBearer}
-                  onChange={(e) => setOpFeeBearer(e.target.value as 'platform' | 'operator')}
-                >
-                  <option value="platform">Platform pays</option>
-                  <option value="operator">Operator pays</option>
-                </SelectField>
-                <TextField
-                  label="Admin Full Name"
-                  value={opAdminName}
-                  onChange={(e) => setOpAdminName(e.target.value)}
-                  required
-                />
-                <PhoneField
-                  label="Admin Mobile Number"
-                  value={opAdminPhoneDigits}
-                  onChangeDigits={setOpAdminPhoneDigits}
-                  required
-                />
-                <TextField
-                  label="Admin Initial Password"
-                  type="password"
-                  value={opAdminPassword}
-                  onChange={(e) => setOpAdminPassword(e.target.value)}
-                  required
-                />
-              </div>
-              <Button type="submit" loading={actionBusy}>
-                Create Operator & Admin
-              </Button>
-            </form>
-          </Card>
-
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Registered Operators ({operators.length})</h3>
-            <ResponsiveTable
-              rows={operators}
-              rowKey={(op) => op.id}
-              columns={[
-                {
-                  header: 'Operator',
-                  render: (op) => (
-                    <div>
-                      <div style={{ fontWeight: 700 }}>{op.name}</div>
-                      <div className="ui-muted">{op.slug}</div>
+                      Last checked: {formatDateShort(integrity.checkedAt)} ·{' '}
+                      {formatTime12h(integrity.checkedAt)}
+                    </Banner>
+                    <div className="ui-grid-form" style={{ marginTop: 'var(--space-3)' }}>
+                      <Card subtle>
+                        <div className="ui-muted">Seat count mismatches</div>
+                        <strong className="ui-tabular">
+                          {integrity.checks.seatsMismatches.length}
+                        </strong>
+                      </Card>
+                      <Card subtle>
+                        <div className="ui-muted">Orphan bookings</div>
+                        <strong className="ui-tabular">
+                          {integrity.checks.orphanBookings.length}
+                        </strong>
+                      </Card>
+                      <Card subtle>
+                        <div className="ui-muted">Unledgered payments</div>
+                        <strong className="ui-tabular">
+                          {integrity.checks.unledgeredCapturedPayments.length}
+                        </strong>
+                      </Card>
+                      <Card subtle>
+                        <div className="ui-muted">Unledgered refunds</div>
+                        <strong className="ui-tabular">
+                          {integrity.checks.unledgeredProcessedRefunds.length}
+                        </strong>
+                      </Card>
+                      <Card subtle>
+                        <div className="ui-muted">Failed webhooks</div>
+                        <strong className="ui-tabular">
+                          {integrity.checks.failedWebhooks.length}
+                        </strong>
+                      </Card>
                     </div>
-                  ),
-                },
-                {
-                  header: 'Commercials',
-                  render: (op) => (
-                    <div>
-                      <div>{(op.commissionBps / 100).toFixed(1)}% comm</div>
-                      <div className="ui-muted">
-                        Min {formatInrIndian(op.minFarePaise)} · Fee: {op.gatewayFeeBearer}
+                  </>
+                ) : (
+                  <Skeleton variant="card" />
+                )}
+              </Card>
+            </div>
+          )}
+
+          {activeTab === 'audit' && (
+            <Card>
+              <h3 style={{ marginTop: 0 }}>Platform Audit Log (Latest {auditLogs.length})</h3>
+              <ResponsiveTable
+                rows={auditLogs}
+                rowKey={(a) => a.id}
+                columns={[
+                  {
+                    header: 'Time (IST)',
+                    render: (a) => (
+                      <div>
+                        <div>{formatTime12h(a.createdAt)}</div>
+                        <div className="ui-muted">{formatDateShort(a.createdAt)}</div>
                       </div>
-                    </div>
-                  ),
-                },
-                {
-                  header: 'Status',
-                  render: (op) => (
-                    <Badge tone={op.status === 'active' ? 'success' : 'neutral'}>{op.status}</Badge>
-                  ),
-                },
-              ]}
-              empty={
-                <EmptyState
-                  title="No operators onboarded yet"
-                  description="Create your first bus operator account using the form above."
-                />
-              }
-            />
-          </Card>
-        </>
-      )}
-
-      {activeTab === 'health' && (
-        <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Payment & Ledger Reconciliation</h3>
-            {recon ? (
-              <Banner tone={recon.mismatchCount === 0 ? 'success' : 'danger'}>
-                Checked <strong>{recon.totalPaymentsChecked}</strong> payment records —{' '}
-                <strong>{recon.mismatchCount}</strong> mismatch(es) detected.
-              </Banner>
-            ) : (
-              <Skeleton variant="line" />
-            )}
-          </Card>
-
-          <Card>
-            <h3 style={{ marginTop: 0 }}>Database Integrity Audit</h3>
-            {integrity ? (
-              <>
-                <Banner
-                  tone={integrity.clean ? 'success' : 'danger'}
-                  title={
-                    integrity.clean
-                      ? 'All integrity invariants passed'
-                      : `${integrity.issueCount} integrity issue(s) found`
-                  }
-                >
-                  Last checked: {formatDateShort(integrity.checkedAt)} ·{' '}
-                  {formatTime12h(integrity.checkedAt)}
-                </Banner>
-                <div className="ui-grid-form" style={{ marginTop: 'var(--space-3)' }}>
-                  <Card subtle>
-                    <div className="ui-muted">Seat count mismatches</div>
-                    <strong className="ui-tabular">
-                      {integrity.checks.seatsMismatches.length}
-                    </strong>
-                  </Card>
-                  <Card subtle>
-                    <div className="ui-muted">Orphan bookings</div>
-                    <strong className="ui-tabular">{integrity.checks.orphanBookings.length}</strong>
-                  </Card>
-                  <Card subtle>
-                    <div className="ui-muted">Unledgered payments</div>
-                    <strong className="ui-tabular">
-                      {integrity.checks.unledgeredCapturedPayments.length}
-                    </strong>
-                  </Card>
-                  <Card subtle>
-                    <div className="ui-muted">Unledgered refunds</div>
-                    <strong className="ui-tabular">
-                      {integrity.checks.unledgeredProcessedRefunds.length}
-                    </strong>
-                  </Card>
-                  <Card subtle>
-                    <div className="ui-muted">Failed webhooks</div>
-                    <strong className="ui-tabular">{integrity.checks.failedWebhooks.length}</strong>
-                  </Card>
-                </div>
-              </>
-            ) : (
-              <Skeleton variant="card" />
-            )}
-          </Card>
-        </div>
-      )}
-
-      {activeTab === 'audit' && (
-        <Card>
-          <h3 style={{ marginTop: 0 }}>Platform Audit Log (Latest {auditLogs.length})</h3>
-          <ResponsiveTable
-            rows={auditLogs}
-            rowKey={(a) => a.id}
-            columns={[
-              {
-                header: 'Time (IST)',
-                render: (a) => (
-                  <div>
-                    <div>{formatTime12h(a.createdAt)}</div>
-                    <div className="ui-muted">{formatDateShort(a.createdAt)}</div>
-                  </div>
-                ),
-              },
-              {
-                header: 'Action & Entity',
-                render: (a) => (
-                  <div>
-                    <div style={{ fontWeight: 700 }}>{a.action}</div>
-                    <div className="ui-muted">
-                      {a.entity} {a.entityId ? `· ${a.entityId.slice(0, 8)}...` : ''}
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                header: 'Actor',
-                render: (a) => (
-                  <span className="ui-muted">
-                    {a.actorUserId ? `${a.actorUserId.slice(0, 8)}...` : 'system'}
-                  </span>
-                ),
-              },
-            ]}
-            empty={
-              <EmptyState
-                title="No audit events recorded"
-                description="Administrative actions will appear here automatically."
+                    ),
+                  },
+                  {
+                    header: 'Action & Entity',
+                    render: (a) => (
+                      <div>
+                        <div style={{ fontWeight: 700 }}>{a.action}</div>
+                        <div className="ui-muted">
+                          {a.entity} {a.entityId ? `· ${a.entityId.slice(0, 8)}...` : ''}
+                        </div>
+                      </div>
+                    ),
+                  },
+                  {
+                    header: 'Actor',
+                    render: (a) => (
+                      <span className="ui-muted">
+                        {a.actorUserId ? `${a.actorUserId.slice(0, 8)}...` : 'system'}
+                      </span>
+                    ),
+                  },
+                ]}
+                empty={
+                  <EmptyState
+                    title="No audit events recorded"
+                    description="Administrative actions will appear here automatically."
+                  />
+                }
               />
-            }
-          />
-        </Card>
+            </Card>
+          )}
+        </>
       )}
 
       <Modal
         open={Boolean(statementDetail)}
-        title={`Payout Statement — ${statementDetail?.payout.operatorName ?? ''}`}
+        title={`Payout Statement · ${statementDetail?.payout.operatorName ?? ''}`}
         onClose={() => setStatementDetail(null)}
       >
         {statementDetail && (

@@ -1,15 +1,17 @@
-import { ArrowLeft, Calendar, CheckCircle2, RefreshCw } from 'lucide-react';
+import { ArrowLeft, Calendar, CheckCircle2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 import { PushPermissionPrompt } from '../components/PushPermissionPrompt';
 import { formatDateShort, formatInrIndian, formatTime12h, plainBookingStatus, t } from '../i18n';
 import {
+  AnimatedNumber,
   Banner,
   Button,
   Card,
   ConfirmDialog,
   ErrorState,
   ListItem,
+  PaymentWaitingCard,
   Skeleton,
   StatusChip,
   Toast,
@@ -178,13 +180,13 @@ export function RecurringGroupPage({
 
         {group.status === 'pending_payment' && (
           <div style={{ marginTop: 'var(--space-3)' }}>
-            <Banner tone="warning" title={t('booking.paymentPendingNotice')}>
-              {t('booking.upiPrompt')}
-            </Banner>
-            <Button variant="secondary" loading={busy} onClick={() => void syncPayment()}>
-              <RefreshCw size={16} aria-hidden="true" />
-              <span>{t('booking.syncPayment')}</span>
-            </Button>
+            <PaymentWaitingCard
+              holdSecondsRemaining={240}
+              step={2}
+              amountLabel={formatInrIndian(group.totalPaise)}
+              busy={busy}
+              onSyncClick={() => void syncPayment()}
+            />
           </div>
         )}
 
@@ -200,68 +202,65 @@ export function RecurringGroupPage({
         {bookings.map((b) => {
           const preview = previews[b.id];
           return (
-            <Card key={b.id} subtle>
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'flex-start',
-                  flexWrap: 'wrap',
-                  gap: 'var(--space-3)',
-                }}
-              >
-                <div>
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 'var(--space-2)',
-                      flexWrap: 'wrap',
-                      marginBottom: 'var(--space-1)',
-                    }}
-                  >
-                    <Calendar size={16} aria-hidden="true" />
-                    <strong>{formatDateShort(b.serviceDate)}</strong>
-                    <span className="ui-muted">{formatTime12h(b.departsAt)}</span>
-                    <StatusChip status={b.status} label={plainBookingStatus(b.status)} />
-                  </div>
-                  <div className="ui-muted">
-                    {b.seatsCount} seat(s) · Code <strong>{b.ticketCode}</strong> ·{' '}
-                    {formatInrIndian(b.amountPaise)}
-                  </div>
-                  {b.refund && (
-                    <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
-                      <CheckCircle2
-                        size={14}
-                        aria-hidden="true"
-                        style={{ verticalAlign: 'middle' }}
-                      />{' '}
-                      Refund {formatInrIndian(b.refund.amountPaise)} ({b.refund.percentApplied}% ·{' '}
-                      {b.refund.status})
-                    </div>
-                  )}
+            <article
+              key={b.id}
+              className={`ui-trip-strip ${b.status === 'cancelled' || b.status === 'expired' ? 'ui-trip-strip--soldout' : ''}`}
+            >
+              <div className="ui-trip-strip-main">
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 'var(--space-2)',
+                    flexWrap: 'wrap',
+                    marginBottom: 'var(--space-1)',
+                  }}
+                >
+                  <Calendar size={16} aria-hidden="true" />
+                  <strong>{formatDateShort(b.serviceDate)}</strong>
+                  <span className="ui-muted">{formatTime12h(b.departsAt)}</span>
+                  <StatusChip status={b.status} label={plainBookingStatus(b.status)} />
                 </div>
-
-                <div className="ui-row-actions">
-                  {b.status === 'confirmed' && (
-                    <>
-                      <a href={`/t/${b.ticketToken}`} className="ui-btn ui-btn--secondary">
-                        Open ticket QR
-                      </a>
-                      {preview?.canCancel && (
-                        <Button
-                          variant="danger"
-                          disabled={busy}
-                          onClick={() => setConfirmCancelId(b.id)}
-                        >
-                          Cancel ({formatInrIndian(preview.refundPaise)} back)
-                        </Button>
-                      )}
-                    </>
-                  )}
+                <div className="ui-muted">
+                  {b.seatsCount} seat(s) · Code{' '}
+                  <strong className="ui-tabular">{b.ticketCode}</strong> ·{' '}
+                  <AnimatedNumber
+                    value={b.amountPaise}
+                    formatter={(p) => formatInrIndian(Math.round(p))}
+                  />
                 </div>
+                {b.refund && (
+                  <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+                    <CheckCircle2
+                      size={14}
+                      aria-hidden="true"
+                      style={{ verticalAlign: 'middle' }}
+                    />{' '}
+                    Refund {formatInrIndian(b.refund.amountPaise)} ({b.refund.percentApplied}% ·{' '}
+                    {b.refund.status})
+                  </div>
+                )}
               </div>
-            </Card>
+
+              <div className="ui-row-actions">
+                {b.status === 'confirmed' && (
+                  <>
+                    <a href={`/t/${b.ticketToken}`} className="ui-btn ui-btn--secondary">
+                      Open ticket QR
+                    </a>
+                    {preview?.canCancel && (
+                      <Button
+                        variant="danger"
+                        disabled={busy}
+                        onClick={() => setConfirmCancelId(b.id)}
+                      >
+                        Cancel ({formatInrIndian(preview.refundPaise)} back)
+                      </Button>
+                    )}
+                  </>
+                )}
+              </div>
+            </article>
           );
         })}
       </Card>
