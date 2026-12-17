@@ -2,10 +2,10 @@
 
 ## Current
 
-- Phase: COMPLETE (Phases 0-10 & CP0-CP4 DONE)
-- Branch: main (phase-10-done)
-- Last updated: 2026-12-16
-- Next action: Ready for staging deployment and first-operator pilot execution via docs/runbooks/pilot-checklist.md
+- Phase: UI/UX Improvement Pass — Audit & Plan Complete (STOPPED AT CP-UI1)
+- Branch: main
+- Last updated: 2026-12-17
+- Next action: Wait for human CP-UI1 approval on design tokens/palette, lucide-react + @playwright/test dependencies, and optional read-only API additions (refundPolicy on GET /trips/:id, GET /operator/bookings)
 
 ## Phase status
 
@@ -25,13 +25,14 @@
 
 ## Human checkpoints
 
-| ID  | Status (PENDING / APPROVED) | Notes                                                                                                                                                           |
-| --- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CP0 | APPROVED                    | User approved CP0 decisions on 2026-12-16; logged in docs/decisions.md                                                                                          |
-| CP1 | APPROVED                    | Approved by user on 2026-12-16                                                                                                                                  |
-| CP2 | APPROVED                    | Live Razorpay test-mode order verified (14/14 integration PASS); live webhook tunnel deferred until hosting                                                     |
-| CP3 | APPROVED                    | Approved by user on 2026-12-16: settle payouts only after all trip procedures complete; keep proportional commission reversal matching net retained trip income |
-| CP4 | APPROVED                    | Approved by user on 2026-12-16; remaining hardware/staging checks accepted for pilot rollout per docs/runbooks/pilot-checklist.md                               |
+| ID     | Status (PENDING / APPROVED) | Notes                                                                                                                                                                |
+| ------ | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CP0    | APPROVED                    | User approved CP0 decisions on 2026-12-16; logged in docs/decisions.md                                                                                               |
+| CP1    | APPROVED                    | Approved by user on 2026-12-16                                                                                                                                       |
+| CP2    | APPROVED                    | Live Razorpay test-mode order verified (14/14 integration PASS); live webhook tunnel deferred until hosting                                                          |
+| CP3    | APPROVED                    | Approved by user on 2026-12-16: settle payouts only after all trip procedures complete; keep proportional commission reversal matching net retained trip income      |
+| CP4    | APPROVED                    | Approved by user on 2026-12-16; remaining hardware/staging checks accepted for pilot rollout per docs/runbooks/pilot-checklist.md                                    |
+| CP-UI1 | PENDING                     | Audit & plan written (docs/ui-audit.md, docs/plans/ui-improvement.md) — awaiting palette, dependencies (lucide-react, @playwright/test), and read-only API decisions |
 
 ## UNVERIFIED items (need human or environment)
 
@@ -65,3 +66,4 @@
 - 2026-12-16 — Completed Phase 9 operator payouts (`0010_payouts` with `payout_ledger_links`, `computePayoutSummary`, draft/approve/mark-paid/mark-failed & negative-net carry-forward, operator Payouts tab & CSV statement, `/admin` payout console + `/admin/reconciliation`, `autoCompleteElapsedTrips` + daily draft job), verified hand-calculated fixture & reconciliation (`27/27` integration PASS), merged to `main` (`phase-9-done`), stopped at CP3.
 - 2026-12-16 — Received CP3 confirmation (settle payouts only after all trip procedures complete; keep proportional commission reversal) and completed Phase 10 hardening & release readiness (`0011_hardening_indexes`, security headers/CORS/Origin CSRF/booking+cancel rate limits, 100% route-by-role matrix, `IntegrityService` + CLI script + corrupted fixture test, `/ready` + `/admin/metrics` + alert webhook hook, `pg_dump`/`pg_restore` drill PASS, production Dockerfiles + Nginx, `EXPLAIN ANALYZE` & search/booking latency bench, WCAG AA/Malayalam CSS + MapLibre dynamic split (`117.99 KB` main gzip), `/terms`/`/privacy`/`/refund-policy` `TODO(human)` pages, fresh-DB E2E smoke test, full runbooks), merged to `main` (`phase-10-done`), stopped at CP4.
 - 2026-12-16 — CP4 approved by user. All phases (0–10) complete; ready for staging deployment and first-operator pilot checklist.
+- 2026-12-17 — Completed UI/UX Audit at 360x800, 390x844, 1280x800 + Lighthouse mobile audit (Home Perf 93, Trip Detail 88 / CLS 0.091, QR 89, Ticket 90 / CLS 0.077). Wrote docs/ui-audit.md and docs/plans/ui-improvement.md; stopped at CP-UI1.
