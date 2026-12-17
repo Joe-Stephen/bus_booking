@@ -26,6 +26,14 @@ const envSchema = z
       .refine((val) => val.startsWith('postgres://') || val.startsWith('postgresql://'), {
         message: 'DATABASE_URL must start with postgres:// or postgresql://',
       }),
+    DATABASE_URL_POOLED: z
+      .string()
+      .optional()
+      .default('')
+      .refine((val) => !val || val.startsWith('postgres://') || val.startsWith('postgresql://'), {
+        message: 'DATABASE_URL_POOLED must start with postgres:// or postgresql://',
+      }),
+    TEST_DATABASE_URL: z.string().optional().default(''),
     DATABASE_POOL_MAX: z.coerce.number().int().min(2).max(100).default(10),
     ERROR_TRACKING_WEBHOOK_URL: z.string().optional().default(''),
     BOOKING_RATE_LIMIT_MAX: z.coerce.number().int().min(5).max(5000).default(120),

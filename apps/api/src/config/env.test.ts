@@ -58,4 +58,19 @@ describe('parseEnv', () => {
       }),
     ).toThrow(/TWILIO_ACCOUNT_SID/);
   });
+
+  it('accepts optional DATABASE_URL_POOLED when valid and rejects invalid scheme', () => {
+    const valid = parseEnv({
+      ...validBaseEnv,
+      DATABASE_URL_POOLED: 'postgresql://user:pass@ep-demo-pooler.aws.neon.tech/neondb?sslmode=require',
+    });
+    expect(valid.DATABASE_URL_POOLED).toContain('pooler');
+
+    expect(() =>
+      parseEnv({
+        ...validBaseEnv,
+        DATABASE_URL_POOLED: 'mysql://localhost/db',
+      }),
+    ).toThrow(/DATABASE_URL_POOLED/);
+  });
 });

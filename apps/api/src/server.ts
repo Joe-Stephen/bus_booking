@@ -7,7 +7,8 @@ import { createSocketRealtime, type RealtimeBroadcaster } from './realtime/socke
 
 async function start(): Promise<void> {
   const env = loadEnv();
-  const { db, pool } = createDb(env.DATABASE_URL, env.DATABASE_POOL_MAX);
+  const runtimeDatabaseUrl = env.DATABASE_URL_POOLED || env.DATABASE_URL;
+  const { db, pool } = createDb(runtimeDatabaseUrl, env.DATABASE_POOL_MAX);
 
   // Late-binding holder so Fastify routes and Socket.io share the attached HTTP server
   const liveRealtimeRef: { current?: RealtimeBroadcaster } = {};
