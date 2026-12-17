@@ -501,6 +501,7 @@ describe('Phase 2 Operator Setup, Stop-to-Stop Fares, Trip Generation & Public S
       '/operator/refund-policy',
       '/operator/schedules',
       '/operator/trips',
+      '/operator/bookings',
     ]) {
       const res = await app.inject({
         method: 'GET',
@@ -527,6 +528,25 @@ describe('Phase 2 Operator Setup, Stop-to-Stop Fares, Trip Generation & Public S
       });
       expect(res.statusCode).toBe(404);
     }
+
+    // Operator A's public trip detail exposes its refund policy cleanly
+    const opATrips = (
+      await app.inject({
+        method: 'GET',
+        url: '/operator/trips',
+        headers: { authorization: `Bearer ${opAToken}` },
+      })
+    ).json<{ items: Array<{ id: string }> }>().items;
+    expect(opATrips.length).toBeGreaterThan(0);
+    const publicTripRes = await app.inject({
+      method: 'GET',
+      url: `/trips/${opATrips[0]!.id}`,
+    });
+    expect(publicTripRes.statusCode).toBe(200);
+    expect(
+      publicTripRes.json<{ trip: { refundPolicy: { name: string } | null } }>().trip.refundPolicy
+        ?.name,
+    ).toBe('Standard');
 
     // Operator B cannot reference Operator A's route/bus/driver
     const crossAssign = await app.inject({

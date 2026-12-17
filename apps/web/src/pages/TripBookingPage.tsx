@@ -1,8 +1,42 @@
-import { formatPaiseToInr, type AuthUser } from '@bus-booking/shared';
+import type { AuthUser, RefundRule } from '@bus-booking/shared';
+import {
+  ArrowLeft,
+  Calendar,
+  Clock,
+  MapPin,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { io } from 'socket.io-client';
 import { apiRequest, getAccessToken, setAccessToken } from '../api';
 import { PushPermissionPrompt } from '../components/PushPermissionPrompt';
+import { RefundPolicyTable } from '../components/RefundPolicyTable';
+import { formatDateShort, formatInrIndian, formatTime12h, plainBookingStatus, t } from '../i18n';
+import { renderQrSvg } from '../lib/qr-svg';
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  ErrorState,
+  ListItem,
+  OTPInput,
+  PhoneField,
+  PriceBreakdown,
+  SelectField,
+  Skeleton,
+  StatusChip,
+  Stepper,
+  StickyActionBar,
+  Tabs,
+  TextField,
+  Timeline,
+  Toast,
+  toE164IndianPhone,
+} from '../ui';
 
 interface TripStop {
   stopId: string;
@@ -25,6 +59,7 @@ interface TripDetail {
   status: string;
   stops: TripStop[];
   stopFares: Array<{ fromStopId: string; toStopId: string; farePaise: number }>;
+  refundPolicy?: { name: string; rules: RefundRule[] } | null;
 }
 
 export interface BookingDetailView {
@@ -65,7 +100,7 @@ declare global {
   }
 }
 
-function loadRazorpayCheckoutScript(): Promise<boolean> {
+export function loadRazorpayCheckoutScript(): Promise<boolean> {
   if (typeof window === 'undefined') return Promise.resolve(false);
   if (window.Razorpay) return Promise.resolve(true);
 
@@ -76,6 +111,13 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
+}
+
+function formatCountdown(secondsTotal: number): string {
+  const s = Math.max(0, Math.floor(secondsTotal));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${String(rem).padStart(2, '0')}`;
 }
 
 export function TripBookingPage({
@@ -94,13 +136,11 @@ export function TripBookingPage({
   const [passengerName, setPassengerName] = useState('');
   const [passengerPhone, setPassengerPhone] = useState('');
 
-  // Inline OTP verification for guest/customer checkout
   const [otpRequested, setOtpRequested] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [authedUser, setAuthedUser] = useState<AuthUser | null>(null);
 
-  // Recurring booking mode & date selection
-  const [recurringMode, setRecurringMode] = useState(false);
+  const [bookingMode, setBookingMode] = useState<'single' | 'recurring'>('single');
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [customDateInput, setCustomDateInput] = useState('');
   const [recurringPreview, setRecurringPreview] = useState<{
@@ -118,6 +158,7 @@ export function TripBookingPage({
   } | null>(null);
 
   const [activeBooking, setActiveBooking] = useState<BookingDetailView | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [refundPreview, setRefundPreview] = useState<{
     percentApplied: number;
     refundPaise: number;
@@ -154,7 +195,11 @@ export function TripBookingPage({
   useEffect(() => {
     if (getAccessToken()) {
       void apiRequest<{ user: AuthUser }>('/auth/me')
-        .then((res) => setAuthedUser(res.user))
+        .then((res) => {
+          setAuthedUser(res.user);
+          if (res.user.name) setPassengerName((prev) => prev || res.user.name || '');
+          if (res.user.phone) setPassengerPhone((prev) => prev || res.user.phone || '');
+        })
         .catch(() => setAuthedUser(null));
     }
   }, []);
@@ -164,6 +209,12 @@ export function TripBookingPage({
       void loadBooking(initialBookingId).catch((err: Error) => setError(err.message));
     }
   }, [initialBookingId, loadBooking]);
+
+  useEffect(() => {
+    if (!activeBooking || activeBooking.status !== 'pending_payment') return;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [activeBooking]);
 
   useEffect(() => {
     if (!tripId) return;
@@ -216,47 +267,58 @@ export function TripBookingPage({
   async function handleRequestOtp() {
     setError(null);
     setNotice(null);
+    setBusy(true);
     try {
       await apiRequest('/auth/otp/request', {
         method: 'POST',
-        body: JSON.stringify({ phone: passengerPhone, purpose: 'guest_checkout' }),
+        body: JSON.stringify({
+          phone: toE164IndianPhone(passengerPhone),
+          purpose: 'guest_checkout',
+        }),
       });
       setOtpRequested(true);
-      setNotice('OTP sent. Enter the 6-digit code to continue.');
+      setNotice('OTP sent. Enter the 6-digit code below.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to send OTP');
+      setError(err instanceof Error ? err.message : 'Could not send OTP. Check mobile number.');
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handleVerifyOtp() {
     setError(null);
+    setBusy(true);
     try {
       const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/otp/verify', {
         method: 'POST',
-        body: JSON.stringify({ phone: passengerPhone, code: otpCode, name: passengerName }),
+        body: JSON.stringify({
+          phone: toE164IndianPhone(passengerPhone),
+          code: otpCode,
+          name: passengerName,
+        }),
       });
       setAccessToken(res.accessToken);
       setAuthedUser(res.user);
       setOtpRequested(false);
-      setNotice('Phone verified.');
+      setNotice('Mobile number verified.');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'OTP verification failed');
+      setError(
+        err instanceof Error ? err.message : "That OTP didn't match. Check the code and try again.",
+      );
+    } finally {
+      setBusy(false);
     }
   }
 
   async function openRazorpayCheckout(booking: BookingDetailView) {
     if (!booking.razorpayOrderId || !booking.razorpayKeyId) {
-      setNotice(
-        'Order created in test mode. Complete payment via Razorpay Checkout or webhook simulation.',
-      );
+      setNotice('Reservation created. Complete payment or refresh status.');
       return;
     }
 
     const loaded = await loadRazorpayCheckoutScript();
     if (!loaded || !window.Razorpay) {
-      setError(
-        'Could not load Razorpay Checkout script. You can retry or check payment status below.',
-      );
+      setError('Could not load Razorpay Checkout. Check your connection and retry.');
       return;
     }
 
@@ -269,13 +331,13 @@ export function TripBookingPage({
       order_id: booking.razorpayOrderId,
       prefill: { name: booking.passengerName, contact: booking.passengerPhone },
       handler: () => {
-        setNotice('Payment submitted — verifying confirmation with server...');
+        setNotice('Payment submitted — confirming your seat...');
         void syncBookingStatus(booking.id);
       },
       modal: {
         ondismiss: () => {
           setNotice(
-            'Checkout closed. Your seat hold remains active until expiry — click Resume Payment anytime before it expires.',
+            'Payment window closed. Your seats remain reserved until the timer expires — tap Retry Payment anytime.',
           );
         },
       },
@@ -292,8 +354,9 @@ export function TripBookingPage({
         { method: 'POST' },
       );
       setActiveBooking(res.booking);
+      await loadBooking(bookingId);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to refresh booking status');
+      setError(err instanceof Error ? err.message : 'Unable to check payment status right now.');
     } finally {
       setBusy(false);
     }
@@ -334,17 +397,17 @@ export function TripBookingPage({
       );
       setRecurringPreview(res);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Preview failed');
+      setError(err instanceof Error ? err.message : 'Could not check date availability.');
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleRecurringBookSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleRecurringBookSubmit(e?: FormEvent) {
+    if (e) e.preventDefault();
     if (!trip || selectedDates.length === 0) return;
     if (!authedUser) {
-      setError('Please verify your phone number via OTP first.');
+      setError('Verify your mobile number via OTP first.');
       return;
     }
 
@@ -364,7 +427,7 @@ export function TripBookingPage({
           alightingStopId,
           seatsCount,
           passengerName,
-          passengerPhone,
+          passengerPhone: toE164IndianPhone(passengerPhone),
           dates: selectedDates,
         }),
       });
@@ -380,9 +443,9 @@ export function TripBookingPage({
           amount: created.razorpayOrder.amountPaise,
           currency: 'INR',
           name: trip.operatorName,
-          description: `Recurring pass (${selectedDates.length} dates)`,
+          description: `Multi-date pass (${selectedDates.length} dates)`,
           order_id: created.razorpayOrder.id,
-          prefill: { name: passengerName, contact: passengerPhone },
+          prefill: { name: passengerName, contact: toE164IndianPhone(passengerPhone) },
           handler: () => {
             void apiRequest(`/booking-groups/${created.group.id}/sync-payment`, { method: 'POST' });
           },
@@ -391,17 +454,17 @@ export function TripBookingPage({
         rz.open();
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Recurring booking failed');
+      setError(err instanceof Error ? err.message : 'Unable to reserve multiple dates.');
     } finally {
       setBusy(false);
     }
   }
 
-  async function handleBookSubmit(e: FormEvent) {
-    e.preventDefault();
+  async function handleBookSubmit(e?: FormEvent) {
+    if (e) e.preventDefault();
     if (!trip) return;
     if (!authedUser) {
-      setError('Please verify your phone number via OTP first.');
+      setError('Verify your mobile number via OTP first.');
       return;
     }
 
@@ -421,259 +484,398 @@ export function TripBookingPage({
           alightingStopId,
           seatsCount,
           passengerName,
-          passengerPhone,
+          passengerPhone: toE164IndianPhone(passengerPhone),
         }),
       });
       const detail = await loadBooking(created.booking.id);
       onNavigate(`/bookings/${detail.id}`);
       await openRazorpayCheckout(detail);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Booking failed');
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Seats may have just sold out. Refreshing live availability.',
+      );
     } finally {
       setBusy(false);
     }
   }
 
   if (activeBooking) {
+    const holdRemSec = activeBooking.holdExpiresAt
+      ? Math.max(0, Math.floor((new Date(activeBooking.holdExpiresAt).getTime() - nowMs) / 1000))
+      : 0;
+    const isPendingTimedOut = activeBooking.status === 'pending_payment' && holdRemSec === 0;
+    const qrSvg = renderQrSvg(activeBooking.ticketCode, 140);
+
     return (
-      <section className="card">
-        <button
-          type="button"
-          className="btn btn-secondary btn-small"
-          onClick={() => onNavigate('/my-bookings')}
-        >
-          ← My Bookings
-        </button>
-        <h2 style={{ marginTop: '0.75rem' }}>
-          Booking {activeBooking.status === 'confirmed' ? 'Confirmed' : activeBooking.status}
-        </h2>
-        {error && <div className="alert alert-error">{error}</div>}
-        {notice && <div className="alert alert-success">{notice}</div>}
+      <section>
+        <Toast message={notice} onClose={() => setNotice(null)} />
+        {error && <Banner tone="danger">{error}</Banner>}
 
-        <p>
-          <strong>{activeBooking.operatorName}</strong> — {activeBooking.routeName}
-        </p>
-        <p>
-          {activeBooking.boardingStopName} → {activeBooking.alightingStopName} |{' '}
-          {activeBooking.serviceDate}
-        </p>
-        <p>
-          Seats: <strong>{activeBooking.seatsCount}</strong> | Total:{' '}
-          <strong>{formatPaiseToInr(activeBooking.amountPaise)}</strong>
-        </p>
+        <Card>
+          <Button variant="secondary" onClick={() => onNavigate('/my-bookings')}>
+            <ArrowLeft size={18} aria-hidden="true" />
+            <span>{t('nav.myTickets')}</span>
+          </Button>
 
-        {activeBooking.status === 'confirmed' && (
-          <>
-            <div className="alert alert-success">
-              Ticket Code: <strong>{activeBooking.ticketCode}</strong> (show to conductor on
-              boarding)
-            </div>
-            <div style={{ marginTop: '0.5rem' }}>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => onNavigate(`/track/${activeBooking.tripId}`)}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+              flexWrap: 'wrap',
+              marginTop: 'var(--space-3)',
+            }}
+          >
+            <h2 style={{ margin: 0 }}>Booking Summary</h2>
+            <StatusChip
+              status={activeBooking.status}
+              label={plainBookingStatus(activeBooking.status)}
+            />
+          </div>
+
+          <ListItem
+            title={`${activeBooking.boardingStopName} → ${activeBooking.alightingStopName}`}
+            subtitle={`${formatDateShort(activeBooking.serviceDate)} · ${formatTime12h(activeBooking.departsAt)}`}
+          />
+          <ListItem
+            title={activeBooking.operatorName}
+            subtitle={`${activeBooking.routeName} · ${activeBooking.seatsCount} seat(s)`}
+            trailing={<strong>{formatInrIndian(activeBooking.amountPaise)}</strong>}
+          />
+
+          {activeBooking.status === 'pending_payment' && !isPendingTimedOut && (
+            <div style={{ marginTop: 'var(--space-4)' }}>
+              <Banner
+                tone="warning"
+                title={t('booking.holdTimerNotice', { time: formatCountdown(holdRemSec) })}
               >
-                Track Live Bus
-              </button>
+                <div>{t('booking.upiPrompt')}</div>
+                <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+                  {t('booking.paymentPendingNotice')}
+                </div>
+              </Banner>
+              <div className="ui-row-actions">
+                <Button loading={busy} onClick={() => void openRazorpayCheckout(activeBooking)}>
+                  <Smartphone size={18} aria-hidden="true" />
+                  <span>
+                    {t('booking.payCta', { amount: formatInrIndian(activeBooking.amountPaise) })}
+                  </span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  loading={busy}
+                  onClick={() => void syncBookingStatus(activeBooking.id)}
+                >
+                  <RefreshCw size={16} aria-hidden="true" />
+                  <span>{t('booking.syncPayment')}</span>
+                </Button>
+              </div>
             </div>
-            <PushPermissionPrompt />
+          )}
 
-            {refundPreview?.canCancel && (
-              <div style={{ marginTop: '0.75rem' }}>
-                <p className="muted">
-                  Cancellation preview: You will get{' '}
-                  <strong>{formatPaiseToInr(refundPreview.refundPaise)}</strong> back (
-                  {refundPreview.percentApplied}%).
-                </p>
-                {!confirmCancelOpen ? (
-                  <button
-                    type="button"
-                    className="btn btn-secondary"
+          {(activeBooking.status === 'expired' || isPendingTimedOut) && (
+            <div style={{ marginTop: 'var(--space-4)' }}>
+              <Banner tone="danger" title={t('booking.holdExpiredTitle')}>
+                {t('booking.holdExpiredBody')}
+              </Banner>
+              <div className="ui-row-actions">
+                <Button onClick={() => onNavigate(`/trips/${activeBooking.tripId}`)}>
+                  {t('booking.recheckAvailability')}
+                </Button>
+                <Button
+                  variant="secondary"
+                  loading={busy}
+                  onClick={() => void syncBookingStatus(activeBooking.id)}
+                >
+                  {t('booking.syncPayment')}
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {activeBooking.status === 'failed' && (
+            <div style={{ marginTop: 'var(--space-4)' }}>
+              <Banner tone="danger" title={t('booking.paymentFailedNotice')}>
+                If money was debited by your bank/UPI app, Razorpay refunds it automatically.
+              </Banner>
+              <Button onClick={() => onNavigate(`/trips/${activeBooking.tripId}`)}>
+                {t('booking.recheckAvailability')}
+              </Button>
+            </div>
+          )}
+
+          {activeBooking.status === 'confirmed' && (
+            <div style={{ marginTop: 'var(--space-4)' }}>
+              <div
+                style={{
+                  padding: 'var(--space-4)',
+                  borderRadius: 'var(--radius-md)',
+                  background: 'var(--color-success-bg)',
+                  border: '1px solid var(--color-success-border)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 'var(--space-4)',
+                  flexWrap: 'wrap',
+                  marginBottom: 'var(--space-4)',
+                }}
+              >
+                <div>
+                  <div className="ui-muted">{t('ticket.conductorCode')}</div>
+                  <div
+                    style={{
+                      fontSize: 'var(--text-3xl)',
+                      fontWeight: 800,
+                      letterSpacing: '0.06em',
+                      color: 'var(--color-success)',
+                    }}
+                  >
+                    {activeBooking.ticketCode}
+                  </div>
+                </div>
+                <div
+                  style={{
+                    background: 'var(--color-surface)',
+                    padding: 'var(--space-2)',
+                    borderRadius: 'var(--radius-sm)',
+                    border: '1px solid var(--color-border)',
+                  }}
+                  dangerouslySetInnerHTML={{ __html: qrSvg }}
+                />
+              </div>
+
+              <div className="ui-row-actions">
+                <Button onClick={() => onNavigate(`/track/${activeBooking.tripId}`)}>
+                  <MapPin size={18} aria-hidden="true" />
+                  <span>{t('ticket.trackBus')}</span>
+                </Button>
+                {refundPreview?.canCancel && (
+                  <Button
+                    variant="danger"
                     disabled={busy}
                     onClick={() => setConfirmCancelOpen(true)}
                   >
-                    Cancel Booking
-                  </button>
-                ) : (
-                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={busy}
-                      onClick={() => {
-                        setBusy(true);
-                        setError(null);
-                        void apiRequest<{ refund: { amountPaise: number; status: string } | null }>(
-                          `/bookings/${activeBooking.id}/cancel`,
-                          {
-                            method: 'POST',
-                            headers: { 'Idempotency-Key': `cancel-${activeBooking.id}` },
-                            body: JSON.stringify({ reason: 'customer_cancelled' }),
-                          },
-                        )
-                          .then(async (res) => {
-                            setConfirmCancelOpen(false);
-                            setNotice(
-                              res.refund
-                                ? `Booking cancelled. Refund of ${formatPaiseToInr(res.refund.amountPaise)} (${res.refund.status}).`
-                                : 'Booking cancelled.',
-                            );
-                            await loadBooking(activeBooking.id);
-                          })
-                          .catch((err: Error) => setError(err.message))
-                          .finally(() => setBusy(false));
-                      }}
-                    >
-                      Confirm Cancel & Refund {formatPaiseToInr(refundPreview.refundPaise)}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      disabled={busy}
-                      onClick={() => setConfirmCancelOpen(false)}
-                    >
-                      Keep Booking
-                    </button>
-                  </div>
+                    {t('ticket.cancelTicket')}
+                  </Button>
                 )}
               </div>
-            )}
-          </>
-        )}
 
-        {activeBooking.status === 'cancelled' && (
-          <div className="alert alert-error">
-            Booking cancelled.{' '}
-            {refundPreview?.existingRefund
-              ? `Refund: ${formatPaiseToInr(refundPreview.existingRefund.amountPaise)} (${refundPreview.existingRefund.percentApplied}% — ${refundPreview.existingRefund.status}).`
-              : ''}
-          </div>
-        )}
+              {refundPreview?.canCancel && (
+                <p className="ui-muted" style={{ marginTop: 'var(--space-2)' }}>
+                  {t('ticket.cancelPreview', {
+                    amount: formatInrIndian(refundPreview.refundPaise),
+                    percent: refundPreview.percentApplied,
+                  })}
+                </p>
+              )}
 
-        {activeBooking.status === 'pending_payment' && (
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginTop: '0.75rem' }}>
-            <button
-              type="button"
-              className="btn"
-              disabled={busy}
-              onClick={() => void openRazorpayCheckout(activeBooking)}
-            >
-              Resume Razorpay Checkout
-            </button>
-            <button
-              type="button"
-              className="btn btn-secondary"
-              disabled={busy}
-              onClick={() => void syncBookingStatus(activeBooking.id)}
-            >
-              Check Payment Status
-            </button>
-          </div>
-        )}
+              <div style={{ marginTop: 'var(--space-3)' }}>
+                <PushPermissionPrompt />
+              </div>
+            </div>
+          )}
 
-        {(activeBooking.status === 'expired' || activeBooking.status === 'failed') && (
-          <div className="alert alert-error">
-            This booking hold {activeBooking.status}. Please search again to create a new booking.
+          {activeBooking.status === 'cancelled' && (
+            <div style={{ marginTop: 'var(--space-4)' }}>
+              <Banner tone="info" title="Booking cancelled">
+                {refundPreview?.existingRefund
+                  ? `Refund: ${formatInrIndian(refundPreview.existingRefund.amountPaise)} (${refundPreview.existingRefund.percentApplied}% — ${refundPreview.existingRefund.status}).`
+                  : 'This seat reservation has been released.'}
+              </Banner>
+            </div>
+          )}
+
+          <div
+            className="ui-muted"
+            style={{
+              marginTop: 'var(--space-4)',
+              paddingTop: 'var(--space-3)',
+              borderTop: '1px solid var(--color-border)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
+          >
+            <ShieldCheck size={16} aria-hidden="true" />
+            <span>{t('booking.trustFooter')}</span>
           </div>
+        </Card>
+
+        {refundPreview && (
+          <ConfirmDialog
+            open={confirmCancelOpen}
+            title={t('ticket.cancelConfirmTitle')}
+            description={t('ticket.cancelConfirmBody', {
+              seats: activeBooking.seatsCount,
+              amount: formatInrIndian(refundPreview.refundPaise),
+              percent: refundPreview.percentApplied,
+            })}
+            confirmLabel={t('ticket.cancelConfirmCta')}
+            danger
+            busy={busy}
+            onCancel={() => setConfirmCancelOpen(false)}
+            onConfirm={() => {
+              setBusy(true);
+              setError(null);
+              void apiRequest<{ refund: { amountPaise: number; status: string } | null }>(
+                `/bookings/${activeBooking.id}/cancel`,
+                {
+                  method: 'POST',
+                  headers: { 'Idempotency-Key': `cancel-${activeBooking.id}` },
+                  body: JSON.stringify({ reason: 'customer_cancelled' }),
+                },
+              )
+                .then(async (res) => {
+                  setConfirmCancelOpen(false);
+                  setNotice(
+                    res.refund
+                      ? `Booking cancelled. Refund of ${formatInrIndian(res.refund.amountPaise)} (${res.refund.status}).`
+                      : 'Booking cancelled.',
+                  );
+                  await loadBooking(activeBooking.id);
+                })
+                .catch((err: Error) => setError(err.message))
+                .finally(() => setBusy(false));
+            }}
+          />
         )}
       </section>
     );
   }
 
   if (!trip) {
-    return (
-      <section className="card">
-        {error ? <div className="alert alert-error">{error}</div> : <p>Loading trip...</p>}
-      </section>
+    return error ? (
+      <ErrorState message={error} onRetry={() => onNavigate('/')} />
+    ) : (
+      <>
+        <Skeleton variant="card" />
+        <Skeleton variant="card" />
+      </>
     );
   }
 
+  const maxSelectableSeats = Math.max(1, Math.min(10, trip.seatsAvailable));
+  const totalSinglePaise = unitFarePaise * seatsCount;
+  const totalRecurringPaise = recurringPreview
+    ? recurringPreview.totalPaise
+    : totalSinglePaise * selectedDates.length;
+  const activeTotalPaise = bookingMode === 'recurring' ? totalRecurringPaise : totalSinglePaise;
+  const canSubmit =
+    !busy &&
+    Boolean(authedUser) &&
+    Boolean(passengerName.trim()) &&
+    normalizeDigitsLen(passengerPhone) >= 10 &&
+    (bookingMode === 'recurring' ? selectedDates.length > 0 : trip.seatsAvailable >= 1);
+
   return (
     <section>
-      <div className="card">
-        <button
-          type="button"
-          className="btn btn-secondary btn-small"
-          onClick={() => onNavigate('/')}
-        >
-          ← Back to Search
-        </button>
-        <h2 style={{ marginTop: '0.75rem' }}>
-          {trip.operatorName} — {trip.routeName}
-        </h2>
-        <div className="muted">
-          Bus: {trip.busName} | Date: {trip.serviceDate} | Live seats available:{' '}
-          <strong>
-            {trip.seatsAvailable}/{trip.seatsTotal}
-          </strong>
-        </div>
-      </div>
+      <Toast message={notice} onClose={() => setNotice(null)} />
+      {error && <Banner tone="danger">{error}</Banner>}
 
-      {error && <div className="alert alert-error">{error}</div>}
-      {notice && <div className="alert alert-success">{notice}</div>}
+      <Card>
+        <Button variant="secondary" onClick={() => onNavigate('/')}>
+          <ArrowLeft size={18} aria-hidden="true" />
+          <span>{t('booking.backToSearch')}</span>
+        </Button>
 
-      <div className="card">
         <div
           style={{
             display: 'flex',
             justifyContent: 'space-between',
-            alignItems: 'center',
+            alignItems: 'flex-start',
+            gap: 'var(--space-3)',
             flexWrap: 'wrap',
-            gap: '0.5rem',
+            marginTop: 'var(--space-3)',
           }}
         >
-          <h3 style={{ margin: 0 }}>
-            {recurringMode ? 'Book Multiple Dates (Recurring)' : 'Book Seats'}
-          </h3>
-          <button
-            type="button"
-            className="btn btn-secondary btn-small"
-            onClick={() => {
-              setRecurringMode((prev) => !prev);
-              setRecurringPreview(null);
-            }}
+          <div>
+            <h2 style={{ margin: 0 }}>
+              {trip.operatorName} · {trip.routeName}
+            </h2>
+            <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+              {trip.busName} · {formatDateShort(trip.serviceDate)} · {formatTime12h(trip.departsAt)}
+            </div>
+          </div>
+          <Badge
+            tone={
+              trip.seatsAvailable === 0
+                ? 'danger'
+                : trip.seatsAvailable <= 5
+                  ? 'warning'
+                  : 'success'
+            }
           >
-            {recurringMode ? 'Switch to Single Date' : 'Book Multiple Dates'}
-          </button>
+            <span aria-live="polite">
+              {t('booking.liveSeatsLabel', {
+                available: trip.seatsAvailable,
+                total: trip.seatsTotal,
+              })}
+            </span>
+          </Badge>
         </div>
 
-        {recurringMode && (
-          <div
-            style={{
-              margin: '0.75rem 0',
-              padding: '0.75rem',
-              border: '1px solid #e2e8f0',
-              borderRadius: '6px',
-            }}
-          >
-            <div
-              style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', marginBottom: '0.5rem' }}
-            >
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                onClick={() => applyPreset('next7')}
-              >
-                Next 7 Days
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
-                onClick={() => applyPreset('weekdays14')}
-              >
-                Weekdays (Next 14 Days)
-              </button>
+        <div style={{ marginTop: 'var(--space-4)' }}>
+          <h3 style={{ marginTop: 0, fontSize: 'var(--text-md)' }}>
+            {t('booking.routeTimelineTitle')}
+          </h3>
+          <Timeline
+            items={trip.stops.map((s) => ({
+              id: s.stopId,
+              title: s.name,
+              timeLabel: formatTime12h(s.estimatedAt),
+              highlighted: s.stopId === boardingStopId || s.stopId === alightingStopId,
+              subtitle:
+                s.stopId === boardingStopId
+                  ? 'Selected boarding stop'
+                  : s.stopId === alightingStopId
+                    ? 'Selected drop-off stop'
+                    : undefined,
+            }))}
+          />
+        </div>
+      </Card>
+
+      <RefundPolicyTable policy={trip.refundPolicy} />
+
+      <Card>
+        <Tabs
+          label="Booking mode"
+          value={bookingMode}
+          onChange={(mode) => {
+            setBookingMode(mode);
+            setRecurringPreview(null);
+          }}
+          items={[
+            { id: 'single', label: t('booking.modeSingle') },
+            { id: 'recurring', label: t('booking.modeRecurring') },
+          ]}
+        />
+
+        {bookingMode === 'recurring' && (
+          <Card subtle>
+            <div className="ui-row-actions" style={{ marginBottom: 'var(--space-3)' }}>
+              <Button variant="secondary" onClick={() => applyPreset('next7')}>
+                <Calendar size={16} aria-hidden="true" />
+                <span>{t('recurring.next7Days')}</span>
+              </Button>
+              <Button variant="secondary" onClick={() => applyPreset('weekdays14')}>
+                <span>{t('recurring.weekdaysOnly')}</span>
+              </Button>
             </div>
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="ui-row-actions" style={{ marginBottom: 'var(--space-2)' }}>
               <input
                 type="date"
+                aria-label="Custom commute date"
+                className="ui-input"
+                style={{ maxWidth: 200 }}
                 value={customDateInput}
                 onChange={(e) => setCustomDateInput(e.target.value)}
               />
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
+              <Button
+                variant="secondary"
                 onClick={() => {
                   if (customDateInput && !selectedDates.includes(customDateInput)) {
                     setSelectedDates([...selectedDates, customDateInput].sort().slice(0, 31));
@@ -681,180 +883,209 @@ export function TripBookingPage({
                   }
                 }}
               >
-                Add Date
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-small"
+                {t('recurring.addDate')}
+              </Button>
+              <Button
+                variant="secondary"
                 disabled={selectedDates.length === 0 || busy}
                 onClick={() => void handlePreviewRecurring()}
               >
-                Check Availability ({selectedDates.length})
-              </button>
+                Check availability ({selectedDates.length})
+              </Button>
             </div>
             {selectedDates.length > 0 && (
-              <div className="muted" style={{ marginTop: '0.4rem' }}>
-                Dates: {selectedDates.join(', ')}
+              <div className="ui-row-actions" style={{ marginTop: 'var(--space-2)' }}>
+                {selectedDates.map((d) => {
+                  const statusItem = recurringPreview?.dates.find((x) => x.date === d);
+                  const tone = statusItem
+                    ? statusItem.available
+                      ? 'success'
+                      : 'danger'
+                    : 'neutral';
+                  return (
+                    <Badge key={d} tone={tone}>
+                      {formatDateShort(d)}
+                    </Badge>
+                  );
+                })}
               </div>
             )}
-            {recurringPreview && (
-              <div style={{ marginTop: '0.5rem' }}>
-                <div>
-                  <strong>Available: {recurringPreview.availableDates.length}</strong> |
-                  Unavailable: <strong>{recurringPreview.unavailableDates.length}</strong> | Total:{' '}
-                  <strong>{formatPaiseToInr(recurringPreview.totalPaise)}</strong>
-                </div>
-                {recurringPreview.unavailableDates.length > 0 && (
-                  <div className="alert alert-error" style={{ marginTop: '0.4rem' }}>
-                    Unavailable dates:{' '}
-                    {recurringPreview.unavailableDates
-                      .map((u) => `${u.date} (${u.reason})`)
-                      .join(', ')}{' '}
-                    {recurringPreview.availableDates.length > 0 && (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-small"
-                        style={{ marginLeft: '0.5rem' }}
+            {recurringPreview && recurringPreview.unavailableDates.length > 0 && (
+              <div style={{ marginTop: 'var(--space-3)' }}>
+                <Banner
+                  tone="warning"
+                  title={t('recurring.summaryDates', {
+                    available: recurringPreview.availableDates.length,
+                    total: recurringPreview.dates.length,
+                  })}
+                  action={
+                    recurringPreview.availableDates.length > 0 ? (
+                      <Button
+                        variant="secondary"
                         onClick={() => {
                           setSelectedDates(recurringPreview.availableDates);
                           setRecurringPreview(null);
                         }}
                       >
-                        Use Available Dates Only
-                      </button>
-                    )}
-                  </div>
-                )}
+                        Keep available dates
+                      </Button>
+                    ) : undefined
+                  }
+                >
+                  Unavailable:{' '}
+                  {recurringPreview.unavailableDates
+                    .map((u) => `${formatDateShort(u.date)} (${u.reason})`)
+                    .join(', ')}
+                </Banner>
               </div>
             )}
-          </div>
+          </Card>
         )}
 
         <form
+          id="trip-booking-form"
           onSubmit={(e) =>
-            void (recurringMode ? handleRecurringBookSubmit(e) : handleBookSubmit(e))
+            void (bookingMode === 'recurring' ? handleRecurringBookSubmit(e) : handleBookSubmit(e))
           }
         >
-          <div className="form-grid">
-            <label>
-              Boarding Stop
-              <select
-                value={boardingStopId}
-                onChange={(e) => {
-                  const nextBoarding = e.target.value;
-                  setBoardingStopId(nextBoarding);
-                  const bSeq = trip.stops.find((s) => s.stopId === nextBoarding)?.seq ?? 0;
-                  const nextValid = trip.stops.filter((s) => s.seq > bSeq);
-                  if (nextValid[0] && !nextValid.some((s) => s.stopId === alightingStopId)) {
-                    setAlightingStopId(nextValid[nextValid.length - 1]!.stopId);
-                  }
-                }}
-              >
-                {trip.stops.slice(0, -1).map((s) => (
-                  <option key={s.stopId} value={s.stopId}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="ui-grid-form">
+            <SelectField
+              label={t('booking.boardingLabel')}
+              value={boardingStopId}
+              onChange={(e) => {
+                const nextBoarding = e.target.value;
+                setBoardingStopId(nextBoarding);
+                const bSeq = trip.stops.find((s) => s.stopId === nextBoarding)?.seq ?? 0;
+                const nextValid = trip.stops.filter((s) => s.seq > bSeq);
+                if (nextValid[0] && !nextValid.some((s) => s.stopId === alightingStopId)) {
+                  setAlightingStopId(nextValid[nextValid.length - 1]!.stopId);
+                }
+              }}
+            >
+              {trip.stops.slice(0, -1).map((s) => (
+                <option key={s.stopId} value={s.stopId}>
+                  {s.name} ({formatTime12h(s.estimatedAt)})
+                </option>
+              ))}
+            </SelectField>
 
-            <label>
-              Alighting Stop
-              <select value={alightingStopId} onChange={(e) => setAlightingStopId(e.target.value)}>
-                {validAlightingStops.map((s) => (
-                  <option key={s.stopId} value={s.stopId}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <SelectField
+              label={t('booking.alightingLabel')}
+              value={alightingStopId}
+              onChange={(e) => setAlightingStopId(e.target.value)}
+            >
+              {validAlightingStops.map((s) => (
+                <option key={s.stopId} value={s.stopId}>
+                  {s.name} ({formatTime12h(s.estimatedAt)})
+                </option>
+              ))}
+            </SelectField>
 
-            <label>
-              Seats
-              <input
-                type="number"
-                min={1}
-                max={Math.max(1, Math.min(20, trip.seatsAvailable))}
-                value={seatsCount}
-                onChange={(e) => setSeatsCount(Number(e.target.value))}
-                required
-              />
-            </label>
+            <Stepper
+              label={t('booking.seatsLabel')}
+              value={seatsCount}
+              min={1}
+              max={maxSelectableSeats}
+              onChange={setSeatsCount}
+            />
 
-            <label>
-              Passenger Name
-              <input
-                value={passengerName}
-                onChange={(e) => setPassengerName(e.target.value)}
-                required
-              />
-            </label>
+            <TextField
+              label={t('booking.passengerNameLabel')}
+              placeholder={t('booking.passengerNamePlaceholder')}
+              autoComplete="name"
+              value={passengerName}
+              onChange={(e) => setPassengerName(e.target.value)}
+              required
+            />
 
-            <label>
-              Passenger Phone
-              <input
-                type="tel"
-                placeholder="+919876543210"
-                value={passengerPhone}
-                onChange={(e) => setPassengerPhone(e.target.value)}
-                required
-              />
-            </label>
+            <PhoneField
+              label={t('booking.phoneLabel')}
+              value={passengerPhone}
+              onChangeDigits={setPassengerPhone}
+            />
           </div>
 
           {!authedUser && (
-            <div style={{ marginBottom: '0.75rem' }}>
+            <Card subtle>
+              <h3 style={{ marginTop: 0, fontSize: 'var(--text-md)' }}>
+                {t('booking.otpVerifyHeading')}
+              </h3>
               {!otpRequested ? (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
+                <Button
+                  variant="secondary"
+                  loading={busy}
+                  disabled={normalizeDigitsLen(passengerPhone) < 10}
                   onClick={() => void handleRequestOtp()}
-                  disabled={!passengerPhone}
                 >
-                  Verify Phone with OTP
-                </button>
+                  {t('booking.otpSend')}
+                </Button>
               ) : (
-                <div
-                  style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'end' }}
-                >
-                  <label>
-                    6-Digit OTP
-                    <input
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="123456"
-                    />
-                  </label>
-                  <button type="button" className="btn" onClick={() => void handleVerifyOtp()}>
-                    Confirm OTP
-                  </button>
-                </div>
+                <>
+                  <p className="ui-muted" style={{ marginTop: 0 }}>
+                    {t('booking.otpSentNote', { phone: passengerPhone })}
+                  </p>
+                  <div style={{ marginBottom: 'var(--space-3)' }}>
+                    <OTPInput value={otpCode} onChange={setOtpCode} />
+                  </div>
+                  <div className="ui-row-actions">
+                    <Button
+                      loading={busy}
+                      disabled={otpCode.length < 6}
+                      onClick={() => void handleVerifyOtp()}
+                    >
+                      {t('booking.otpVerify')}
+                    </Button>
+                    <Button variant="ghost" onClick={() => void handleRequestOtp()}>
+                      {t('booking.otpResend')}
+                    </Button>
+                  </div>
+                </>
               )}
-            </div>
+            </Card>
           )}
 
-          <div style={{ marginBottom: '0.75rem' }}>
-            <strong>Total Fare: {formatPaiseToInr(unitFarePaise * seatsCount)}</strong>{' '}
-            <span className="muted">({formatPaiseToInr(unitFarePaise)} per seat)</span>
-          </div>
-
-          <button
-            className="btn"
-            type="submit"
-            disabled={
-              busy ||
-              !authedUser ||
-              (recurringMode ? selectedDates.length === 0 : trip.seatsAvailable < 1)
+          <PriceBreakdown
+            unitFarePaise={unitFarePaise}
+            seatsCount={
+              bookingMode === 'recurring' ? seatsCount * selectedDates.length : seatsCount
             }
+            totalPaise={activeTotalPaise}
+          />
+
+          <div
+            className="ui-muted"
+            style={{
+              marginTop: 'var(--space-3)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+            }}
           >
-            {recurringMode
-              ? `Hold & Pay Once (${selectedDates.length} dates)`
-              : trip.seatsAvailable < 1
-                ? 'Sold Out'
-                : 'Hold Seats & Pay'}
-          </button>
+            <Clock size={16} aria-hidden="true" />
+            <span>{t('booking.trustFooter')}</span>
+          </div>
         </form>
-      </div>
+      </Card>
+
+      <StickyActionBar
+        summaryTitle={formatInrIndian(activeTotalPaise)}
+        summarySubtitle={t('booking.perSeat', { fare: formatInrIndian(unitFarePaise) })}
+        action={
+          <Button type="submit" form="trip-booking-form" loading={busy} disabled={!canSubmit}>
+            {bookingMode === 'recurring'
+              ? `${t('booking.payCta', { amount: formatInrIndian(activeTotalPaise) })} (${selectedDates.length} dates)`
+              : trip.seatsAvailable < 1
+                ? t('search.soldOut')
+                : t('booking.reservePayCta', { amount: formatInrIndian(activeTotalPaise) })}
+          </Button>
+        }
+      />
     </section>
   );
+}
+
+function normalizeDigitsLen(val: string): number {
+  const d = val.replace(/\D/g, '');
+  if (d.startsWith('91') && d.length > 10) return d.slice(-10).length;
+  return d.length;
 }

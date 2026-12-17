@@ -2,10 +2,10 @@
 
 ## Current
 
-- Phase: UI/UX Improvement Pass — Audit & Plan Complete (STOPPED AT CP-UI1)
-- Branch: main
+- Phase: UI/UX Improvement Pass — In Progress (CP-UI1 Approved)
+- Branch: ui-foundation-and-api-reads
 - Last updated: 2026-12-17
-- Next action: Wait for human CP-UI1 approval on design tokens/palette, lucide-react + @playwright/test dependencies, and optional read-only API additions (refundPolicy on GET /trips/:id, GET /operator/bookings)
+- Next action: Build design system foundation (/apps/web/src/ui + i18n) and ship Batches A-F with per-batch checks
 
 ## Phase status
 
@@ -25,14 +25,14 @@
 
 ## Human checkpoints
 
-| ID     | Status (PENDING / APPROVED) | Notes                                                                                                                                                                |
-| ------ | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CP0    | APPROVED                    | User approved CP0 decisions on 2026-12-16; logged in docs/decisions.md                                                                                               |
-| CP1    | APPROVED                    | Approved by user on 2026-12-16                                                                                                                                       |
-| CP2    | APPROVED                    | Live Razorpay test-mode order verified (14/14 integration PASS); live webhook tunnel deferred until hosting                                                          |
-| CP3    | APPROVED                    | Approved by user on 2026-12-16: settle payouts only after all trip procedures complete; keep proportional commission reversal matching net retained trip income      |
-| CP4    | APPROVED                    | Approved by user on 2026-12-16; remaining hardware/staging checks accepted for pilot rollout per docs/runbooks/pilot-checklist.md                                    |
-| CP-UI1 | PENDING                     | Audit & plan written (docs/ui-audit.md, docs/plans/ui-improvement.md) — awaiting palette, dependencies (lucide-react, @playwright/test), and read-only API decisions |
+| ID     | Status (PENDING / APPROVED) | Notes                                                                                                                                                            |
+| ------ | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CP0    | APPROVED                    | User approved CP0 decisions on 2026-12-16; logged in docs/decisions.md                                                                                           |
+| CP1    | APPROVED                    | Approved by user on 2026-12-16                                                                                                                                   |
+| CP2    | APPROVED                    | Live Razorpay test-mode order verified (14/14 integration PASS); live webhook tunnel deferred until hosting                                                      |
+| CP3    | APPROVED                    | Approved by user on 2026-12-16: settle payouts only after all trip procedures complete; keep proportional commission reversal matching net retained trip income  |
+| CP4    | APPROVED                    | Approved by user on 2026-12-16; remaining hardware/staging checks accepted for pilot rollout per docs/runbooks/pilot-checklist.md                                |
+| CP-UI1 | APPROVED                    | Approved by user on 2026-12-17 (`proceed`): palette, `lucide-react`, `@playwright/test`, read-only `refundPolicy` on `GET /trips/:id` & `GET /operator/bookings` |
 
 ## UNVERIFIED items (need human or environment)
 

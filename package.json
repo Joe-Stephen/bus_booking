@@ -14,6 +14,7 @@
     "format": "prettier --write .",
     "typecheck": "pnpm --filter @bus-booking/shared build && pnpm -r typecheck",
     "test": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/shared test && pnpm --filter @bus-booking/api test && pnpm --filter @bus-booking/web test",
+    "test:e2e": "playwright test",
     "test:integration": "pnpm --filter @bus-booking/shared build && pnpm --filter @bus-booking/db build && pnpm --filter @bus-booking/api test:integration",
     "db:migrate": "pnpm --filter @bus-booking/db migrate",
     "db:rollback": "pnpm --filter @bus-booking/db rollback",
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.0",
+    "@playwright/test": "^1.66.0",
     "@types/node": "^24.0.0",
     "eslint": "^9.39.0",
     "eslint-config-prettier": "^10.1.0",

@@ -1,6 +1,19 @@
-import { formatPaiseToInr } from '@bus-booking/shared';
+import { MapPin, Share2, ShieldCheck } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api';
+import { formatDateShort, formatInrIndian, formatTime12h, plainBookingStatus, t } from '../i18n';
+import { renderQrSvg } from '../lib/qr-svg';
+import {
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  ErrorState,
+  ListItem,
+  Skeleton,
+  StatusChip,
+  Toast,
+} from '../ui';
 
 interface TicketView {
   id: string;
@@ -34,6 +47,7 @@ export function TicketPage({ ticketToken }: { ticketToken: string }) {
     canCancel: boolean;
   } | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -58,123 +72,221 @@ export function TicketPage({ ticketToken }: { ticketToken: string }) {
     void loadTicket().catch((err: Error) => setError(err.message));
   }, [loadTicket]);
 
+  async function handleShare() {
+    if (typeof window === 'undefined') return;
+    const url = window.location.href;
+    if (typeof navigator !== 'undefined' && navigator.share) {
+      try {
+        await navigator.share({
+          title: `${ticket?.operatorName ?? 'BusBook'} Ticket (${ticket?.ticketCode ?? ''})`,
+          url,
+        });
+        return;
+      } catch {
+        // Fallback to clipboard
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      await navigator.clipboard.writeText(url);
+      setNotice(t('ticket.copiedLink'));
+    }
+  }
+
+  async function handleConfirmCancel() {
+    if (!ticket) return;
+    setCancelling(true);
+    setError(null);
+    try {
+      await apiRequest(`/bookings/${ticket.id}/cancel`, {
+        method: 'POST',
+        headers: {
+          'x-ticket-token': ticketToken,
+          'Idempotency-Key': `ticket-cancel-${ticket.id}`,
+        },
+        body: JSON.stringify({ reason: 'guest_ticket_cancelled' }),
+      });
+      setConfirmCancel(false);
+      setNotice('Your booking has been cancelled and the refund is on the way.');
+      await loadTicket();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to cancel right now. Try again.');
+    } finally {
+      setCancelling(false);
+    }
+  }
+
   if (error && !ticket) {
     return (
-      <section className="card">
-        <h2>Bus Ticket</h2>
-        <div className="alert alert-error">{error}</div>
+      <section>
+        <ErrorState
+          message={error}
+          onRetry={() => {
+            setError(null);
+            void loadTicket().catch((err: Error) => setError(err.message));
+          }}
+        />
       </section>
     );
   }
 
   if (!ticket) {
-    return (
-      <section className="card">
-        <p>Loading ticket...</p>
-      </section>
-    );
+    return <Skeleton variant="ticket" />;
   }
 
+  const ticketQrMarkup = renderQrSvg(ticket.ticketCode, 148);
+  const trackUrl = `/track/${ticket.tripId}?ticketToken=${encodeURIComponent(ticketToken)}`;
+
   return (
-    <section className="card">
-      <h2 style={{ marginTop: 0 }}>Bus Ticket — {ticket.status.toUpperCase()}</h2>
-      {error && <div className="alert alert-error">{error}</div>}
-      {notice && <div className="alert alert-success">{notice}</div>}
+    <section>
+      <Toast message={notice} onClose={() => setNotice(null)} />
+      {error && <Banner tone="danger">{error}</Banner>}
 
-      <p>
-        <strong>{ticket.operatorName}</strong> — {ticket.routeName} ({ticket.busRegNo})
-      </p>
-      <p>
-        {ticket.boardingStopName} → {ticket.alightingStopName} | {ticket.serviceDate}
-      </p>
-      <p>
-        Passenger: {ticket.passengerName} ({ticket.passengerPhoneMasked}) | Seats:{' '}
-        <strong>{ticket.seatsCount}</strong> | Paid:{' '}
-        <strong>{formatPaiseToInr(ticket.amountPaise)}</strong>
-      </p>
-
-      {ticket.status === 'confirmed' && (
-        <div className="alert alert-success">
-          Conductor Ticket Code: <strong style={{ fontSize: '1.2rem' }}>{ticket.ticketCode}</strong>
+      <Card>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+            flexWrap: 'wrap',
+            marginBottom: 'var(--space-3)',
+          }}
+        >
+          <h2 style={{ margin: 0 }}>{t('ticket.title')}</h2>
+          <StatusChip status={ticket.status} label={plainBookingStatus(ticket.status)} />
         </div>
-      )}
 
-      {ticket.status === 'pending_payment' && (
-        <div className="alert alert-error">
-          Payment is pending (Order: {ticket.razorpayOrderId ?? 'pending'}). Complete Razorpay
-          checkout before the hold expires.
-        </div>
-      )}
+        <ListItem
+          title={`${ticket.boardingStopName} → ${ticket.alightingStopName}`}
+          subtitle={`${formatDateShort(ticket.serviceDate)} · ${formatTime12h(ticket.departsAt)}`}
+        />
+        <ListItem
+          title={`${ticket.operatorName} — ${ticket.busName}`}
+          subtitle={`${ticket.routeName} · ${ticket.busRegNo}`}
+        />
+        <ListItem
+          title={`${ticket.passengerName} (${ticket.passengerPhoneMasked})`}
+          subtitle={`${ticket.seatsCount} seat(s)`}
+          trailing={<strong>{formatInrIndian(ticket.amountPaise)}</strong>}
+        />
 
-      {ticket.refund && (
-        <div className="alert alert-error">
-          Refund: {formatPaiseToInr(ticket.refund.amountPaise)} ({ticket.refund.percentApplied}% —{' '}
-          {ticket.refund.status})
-        </div>
-      )}
-
-      {ticket.status === 'confirmed' ? (
-        <p>
-          <a
-            className="btn btn-secondary"
-            href={`/track/${ticket.tripId}?ticketToken=${encodeURIComponent(ticketToken)}`}
+        {ticket.status === 'confirmed' && (
+          <div
+            style={{
+              marginTop: 'var(--space-4)',
+              padding: 'var(--space-4)',
+              borderRadius: 'var(--radius-md)',
+              background: 'var(--color-success-bg)',
+              border: '1px solid var(--color-success-border)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 'var(--space-4)',
+              flexWrap: 'wrap',
+            }}
           >
-            Track Live Bus
-          </a>
-        </p>
-      ) : (
-        <p className="muted">Live Bus Tracking is available for confirmed tickets.</p>
-      )}
-
-      {ticket.status === 'confirmed' && refundPreview?.canCancel && (
-        <div style={{ marginTop: '0.75rem' }}>
-          <p className="muted">
-            Cancel now for {formatPaiseToInr(refundPreview.refundPaise)} back (
-            {refundPreview.percentApplied}%).
-          </p>
-          {!confirmCancel ? (
-            <button
-              type="button"
-              className="btn btn-secondary"
-              onClick={() => setConfirmCancel(true)}
-            >
-              Cancel Ticket
-            </button>
-          ) : (
-            <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={() => {
-                  setError(null);
-                  void apiRequest(`/bookings/${ticket.id}/cancel`, {
-                    method: 'POST',
-                    headers: {
-                      'x-ticket-token': ticketToken,
-                      'Idempotency-Key': `ticket-cancel-${ticket.id}`,
-                    },
-                    body: JSON.stringify({ reason: 'guest_ticket_cancelled' }),
-                  })
-                    .then(async () => {
-                      setConfirmCancel(false);
-                      setNotice('Ticket cancelled and refund initiated.');
-                      await loadTicket();
-                    })
-                    .catch((err: Error) => setError(err.message));
+            <div>
+              <div className="ui-muted">{t('ticket.conductorCode')}</div>
+              <div
+                style={{
+                  fontSize: 'var(--text-3xl)',
+                  fontWeight: 800,
+                  letterSpacing: '0.06em',
+                  color: 'var(--color-success)',
                 }}
               >
-                Confirm Cancel
-              </button>
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => setConfirmCancel(false)}
-              >
-                Keep Ticket
-              </button>
+                {ticket.ticketCode}
+              </div>
+              <div className="ui-muted">Show this QR or code when boarding.</div>
             </div>
+            <div
+              aria-label={`Ticket QR code for ${ticket.ticketCode}`}
+              style={{
+                background: 'var(--color-surface)',
+                padding: 'var(--space-2)',
+                borderRadius: 'var(--radius-sm)',
+                border: '1px solid var(--color-border)',
+              }}
+              dangerouslySetInnerHTML={{ __html: ticketQrMarkup }}
+            />
+          </div>
+        )}
+
+        {ticket.status === 'pending_payment' && (
+          <div style={{ marginTop: 'var(--space-4)' }}>
+            <Banner tone="warning" title={t('booking.paymentPendingNotice')}>
+              {t('booking.upiPrompt')}
+            </Banner>
+          </div>
+        )}
+
+        {ticket.refund && (
+          <div style={{ marginTop: 'var(--space-4)' }}>
+            <Banner tone="info" title="Refund update">
+              {formatInrIndian(ticket.refund.amountPaise)} ({ticket.refund.percentApplied}% —{' '}
+              {ticket.refund.status}). Usually settles in 5–7 business days.
+            </Banner>
+          </div>
+        )}
+
+        <div className="ui-row-actions" style={{ marginTop: 'var(--space-4)' }}>
+          {ticket.status === 'confirmed' && (
+            <a href={trackUrl} className="ui-btn ui-btn--primary">
+              <MapPin size={18} aria-hidden="true" />
+              <span>{t('ticket.trackBus')}</span>
+            </a>
+          )}
+          <Button variant="secondary" onClick={() => void handleShare()}>
+            <Share2 size={18} aria-hidden="true" />
+            <span>{t('ticket.shareTicket')}</span>
+          </Button>
+          {ticket.status === 'confirmed' && refundPreview?.canCancel && (
+            <Button variant="danger" onClick={() => setConfirmCancel(true)}>
+              {t('ticket.cancelTicket')}
+            </Button>
           )}
         </div>
+
+        {ticket.status === 'confirmed' && refundPreview?.canCancel && (
+          <p className="ui-muted" style={{ marginBottom: 0, marginTop: 'var(--space-3)' }}>
+            {t('ticket.cancelPreview', {
+              amount: formatInrIndian(refundPreview.refundPaise),
+              percent: refundPreview.percentApplied,
+            })}
+          </p>
+        )}
+
+        <div
+          className="ui-muted"
+          style={{
+            marginTop: 'var(--space-4)',
+            paddingTop: 'var(--space-3)',
+            borderTop: '1px solid var(--color-border)',
+            display: 'flex',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+          }}
+        >
+          <ShieldCheck size={16} aria-hidden="true" />
+          <span>{t('booking.trustFooter')}</span>
+        </div>
+      </Card>
+
+      {ticket && refundPreview && (
+        <ConfirmDialog
+          open={confirmCancel}
+          title={t('ticket.cancelConfirmTitle')}
+          description={t('ticket.cancelConfirmBody', {
+            seats: ticket.seatsCount,
+            amount: formatInrIndian(refundPreview.refundPaise),
+            percent: refundPreview.percentApplied,
+          })}
+          confirmLabel={t('ticket.cancelConfirmCta')}
+          danger
+          busy={cancelling}
+          onCancel={() => setConfirmCancel(false)}
+          onConfirm={() => void handleConfirmCancel()}
+        />
       )}
     </section>
   );

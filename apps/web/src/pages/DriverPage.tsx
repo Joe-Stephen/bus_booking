@@ -1,7 +1,22 @@
 import type { AuthUser } from '@bus-booking/shared';
+import { Bus, LogOut, Navigation, Smartphone } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { io, type Socket } from 'socket.io-client';
 import { apiRequest, getAccessToken, setAccessToken } from '../api';
+import { formatDateShort, plainTripStatus, t } from '../i18n';
+import {
+  Badge,
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  PhoneField,
+  StatusChip,
+  TextField,
+  normalizeIndianPhoneDigits,
+  toE164IndianPhone,
+} from '../ui';
 
 interface DriverTripItem {
   id: string;
@@ -23,28 +38,32 @@ interface QueuedPing {
   ts: number;
 }
 
-const OFFLINE_BUFFER_KEY = 'bus_booking_driver_gps_buffer';
+const OFFLINE_BUFFER_KEY = 'driver_gps_buffer_v1';
 
 export function DriverPage() {
   const [user, setUser] = useState<AuthUser | null>(null);
-  const [phone, setPhone] = useState('');
+  const [phoneDigits, setPhoneDigits] = useState('');
   const [password, setPassword] = useState('');
+  const [loginBusy, setLoginBusy] = useState(false);
   const [trips, setTrips] = useState<DriverTripItem[]>([]);
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
-  const [intervalMs, setIntervalMs] = useState(30_000);
-  const [gpsStatus, setGpsStatus] = useState<string>('Idle');
+  const [gpsState, setGpsState] = useState<'idle' | 'sharing' | 'denied' | 'error'>('idle');
+  const [gpsCoords, setGpsCoords] = useState<string | null>(null);
+  const [intervalMs, setIntervalMs] = useState(5000);
+  const [wakeLocked, setWakeLocked] = useState(false);
   const [warning, setWarning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [wakeLocked, setWakeLocked] = useState(false);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [confirmEndTrip, setConfirmEndTrip] = useState<DriverTripItem | null>(null);
 
   const socketRef = useRef<Socket | null>(null);
-  const lastEmitMsRef = useRef<number>(0);
+  const lastEmitMsRef = useRef(0);
 
   const loadTrips = useCallback(async () => {
     const res = await apiRequest<{ items: DriverTripItem[] }>('/driver/trips/today');
     setTrips(res.items);
-    const live = res.items.find((t) => t.status === 'in_progress');
-    if (live) setActiveTripId(live.id);
+    const live = res.items.find((item) => item.status === 'in_progress');
+    setActiveTripId(live ? live.id : null);
   }, []);
 
   useEffect(() => {
@@ -53,6 +72,7 @@ export function DriverPage() {
         .then((res) => {
           if (res.user.role === 'driver') {
             setUser(res.user);
+            setPhoneDigits(normalizeIndianPhoneDigits(res.user.phone));
             return loadTrips();
           }
           return undefined;
@@ -61,9 +81,12 @@ export function DriverPage() {
     }
   }, [loadTrips]);
 
-  // Connect driver socket and maintain WakeLock + Geolocation watch when a trip is active
   useEffect(() => {
-    if (!user || !activeTripId) return;
+    if (!user || !activeTripId) {
+      setGpsState('idle');
+      setGpsCoords(null);
+      return undefined;
+    }
 
     const socket = io({
       path: '/socket.io',
@@ -82,7 +105,6 @@ export function DriverPage() {
       if (err.message) setWarning(err.message);
     });
 
-    // Flush any buffered offline GPS points on reconnect
     socket.on('connect', () => {
       socket.emit('driver:join', { tripId: activeTripId });
       try {
@@ -99,7 +121,6 @@ export function DriverPage() {
       }
     });
 
-    // Screen Wake Lock warning / handling
     let wakeSentinel: { release: () => Promise<void> } | null = null;
     const navAny = navigator as unknown as {
       wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
@@ -113,7 +134,7 @@ export function DriverPage() {
         })
         .catch(() => {
           setWakeLocked(false);
-          setWarning('Keep screen on — mobile browsers pause GPS if screen locks.');
+          setWarning(t('driver.wakeLockOff'));
         });
     }
 
@@ -141,9 +162,8 @@ export function DriverPage() {
             accuracy: pos.coords.accuracy,
             ts: now,
           };
-          setGpsStatus(
-            `Sharing (${Math.round(intervalMs / 1000)}s) • ${ping.lat.toFixed(4)}, ${ping.lng.toFixed(4)}`,
-          );
+          setGpsState('sharing');
+          setGpsCoords(`${ping.lat.toFixed(4)}, ${ping.lng.toFixed(4)}`);
           setWarning(null);
 
           if (socket.connected) {
@@ -160,15 +180,17 @@ export function DriverPage() {
         },
         (geoErr) => {
           if (geoErr.code === 1) {
-            setWarning('GPS permission denied. Enable location access to share bus position.');
+            setGpsState('denied');
+            setWarning(t('driver.gpsDenied'));
           } else {
+            setGpsState('error');
             setWarning(`GPS signal lost: ${geoErr.message}`);
           }
-          setGpsStatus('GPS Error');
         },
         { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 },
       );
     } else {
+      setGpsState('error');
       setWarning('Geolocation is not supported in this browser.');
     }
 
@@ -187,10 +209,11 @@ export function DriverPage() {
   async function handleLogin(e: FormEvent) {
     e.preventDefault();
     setError(null);
+    setLoginBusy(true);
     try {
       const res = await apiRequest<{ accessToken: string; user: AuthUser }>('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ phone, password }),
+        body: JSON.stringify({ phone: toE164IndianPhone(phoneDigits), password }),
       });
       if (res.user.role !== 'driver') {
         setError('This portal is for assigned drivers only.');
@@ -200,12 +223,23 @@ export function DriverPage() {
       setUser(res.user);
       await loadTrips();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Driver login failed');
+      setError(err instanceof Error ? err.message : 'Driver sign in failed');
+    } finally {
+      setLoginBusy(false);
     }
+  }
+
+  async function handleLogout() {
+    await apiRequest('/auth/logout', { method: 'POST' });
+    setAccessToken(null);
+    setUser(null);
+    setActiveTripId(null);
+    setTrips([]);
   }
 
   async function startTrip(tripId: string) {
     setError(null);
+    setActionBusy(true);
     try {
       await apiRequest(`/driver/trips/${tripId}/start`, {
         method: 'POST',
@@ -215,101 +249,213 @@ export function DriverPage() {
       await loadTrips();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to start trip');
+    } finally {
+      setActionBusy(false);
     }
   }
 
   async function endTrip(tripId: string) {
     setError(null);
+    setActionBusy(true);
     try {
-      await apiRequest(`/driver/trips/${tripId}/end`, { method: 'POST', body: JSON.stringify({}) });
+      await apiRequest(`/driver/trips/${tripId}/end`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+      setConfirmEndTrip(null);
       setActiveTripId(null);
-      setGpsStatus('Idle');
+      setGpsState('idle');
+      setGpsCoords(null);
       await loadTrips();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to end trip');
+    } finally {
+      setActionBusy(false);
     }
   }
 
   if (!user) {
     return (
-      <section className="card">
-        <h2>Driver Trip Portal</h2>
-        {error && <div className="alert alert-error">{error}</div>}
-        <form onSubmit={(e) => void handleLogin(e)}>
-          <div className="form-grid">
-            <label>
-              Driver Phone
-              <input
-                type="tel"
-                placeholder="+919222222222"
-                value={phone}
-                onChange={(e) => setPhone(e.target.value)}
+      <section>
+        <Card>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+            <Bus size={22} aria-hidden="true" color="var(--color-primary)" />
+            <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{t('driver.title')}</h2>
+          </div>
+          <p className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+            High-contrast driving screen for live GPS trip updates.
+          </p>
+
+          {error && <Banner tone="danger">{error}</Banner>}
+
+          <form onSubmit={(e) => void handleLogin(e)}>
+            <div className="ui-grid-form">
+              <PhoneField
+                label="Driver mobile number"
+                value={phoneDigits}
+                onChangeDigits={setPhoneDigits}
                 required
               />
-            </label>
-            <label>
-              Password
-              <input
+              <TextField
+                label="Password"
                 type="password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
               />
-            </label>
-          </div>
-          <button className="btn" type="submit">
-            Driver Sign In
-          </button>
-        </form>
+            </div>
+            <div style={{ marginTop: 'var(--space-3)' }}>
+              <Button sunlight type="submit" fullWidth loading={loginBusy}>
+                Driver Sign In
+              </Button>
+            </div>
+          </form>
+        </Card>
       </section>
     );
   }
 
-  return (
-    <section className="card">
-      <h2 style={{ marginTop: 0 }}>Driver Dashboard — {user.name ?? user.phone}</h2>
-      <div className="muted" style={{ marginBottom: '0.5rem' }}>
-        GPS Status: <strong>{gpsStatus}</strong> | Screen Wake Lock:{' '}
-        <strong>{wakeLocked ? 'ON' : 'OFF'}</strong>
-      </div>
-      {warning && <div className="alert alert-error">{warning}</div>}
-      {error && <div className="alert alert-error">{error}</div>}
+  const gpsTitle =
+    gpsState === 'denied'
+      ? t('driver.gpsDenied')
+      : gpsState === 'error'
+        ? t('driver.gpsWaiting')
+        : activeTripId
+          ? gpsState === 'sharing'
+            ? t('driver.gpsActive')
+            : t('driver.gpsWaiting')
+          : 'GPS ready — start a trip below to broadcast live location';
 
-      {trips.length === 0 && <p className="muted">No trips assigned for today.</p>}
-      <div style={{ display: 'grid', gap: '0.75rem', marginTop: '0.75rem' }}>
-        {trips.map((t) => (
-          <div key={t.id} className="card">
-            <div>
-              <strong>{t.routeName}</strong> ({t.busRegNo})
-            </div>
-            <div className="muted">
-              Date: {t.serviceDate} | Status: <strong>{t.status}</strong>
-            </div>
-            <div style={{ marginTop: '0.75rem', display: 'flex', gap: '0.5rem' }}>
-              {t.status === 'scheduled' && (
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ minHeight: '48px', fontSize: '1rem', width: '100%' }}
-                  onClick={() => void startTrip(t.id)}
-                >
-                  Start Trip & Share GPS
-                </button>
-              )}
-              {t.status === 'in_progress' && (
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ minHeight: '48px', fontSize: '1rem', width: '100%' }}
-                  onClick={() => void endTrip(t.id)}
-                >
-                  End Trip
-                </button>
-              )}
-            </div>
+  return (
+    <section>
+      <Card>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+            flexWrap: 'wrap',
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: 'var(--text-xl)' }}>{t('driver.title')}</h2>
+            <div className="ui-muted">{user.name ?? user.phone}</div>
           </div>
-        ))}
-      </div>
+          <Button variant="ghost" onClick={() => void handleLogout()}>
+            <LogOut size={16} aria-hidden="true" />
+            <span>{t('common.logout')}</span>
+          </Button>
+        </div>
+
+        <div style={{ marginTop: 'var(--space-3)', display: 'grid', gap: 'var(--space-2)' }}>
+          <Banner
+            tone={
+              gpsState === 'denied' || gpsState === 'error'
+                ? 'danger'
+                : activeTripId && gpsState === 'sharing'
+                  ? 'success'
+                  : 'info'
+            }
+            title={gpsTitle}
+          >
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 'var(--space-2)',
+                flexWrap: 'wrap',
+                marginTop: 'var(--space-1)',
+              }}
+            >
+              {gpsCoords && (
+                <Badge tone="neutral">
+                  <Navigation size={13} aria-hidden="true" />
+                  <span>
+                    {Math.round(intervalMs / 1000)}s · {gpsCoords}
+                  </span>
+                </Badge>
+              )}
+              <Badge tone={wakeLocked ? 'success' : 'warning'}>
+                <Smartphone size={13} aria-hidden="true" />
+                <span>{wakeLocked ? t('driver.wakeLockOn') : t('driver.wakeLockOff')}</span>
+              </Badge>
+            </div>
+          </Banner>
+
+          {warning && <Banner tone="warning">{warning}</Banner>}
+          {error && <Banner tone="danger">{error}</Banner>}
+        </div>
+      </Card>
+
+      {trips.length === 0 ? (
+        <EmptyState
+          title={t('driver.noTripsToday')}
+          description="Check with your operator admin if a trip needs to be assigned to your bus."
+        />
+      ) : (
+        <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
+          {trips.map((trip) => (
+            <Card key={trip.id}>
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'flex-start',
+                  gap: 'var(--space-2)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: 'var(--text-lg)', fontWeight: 700 }}>
+                    {trip.routeName}
+                  </div>
+                  <div className="ui-muted">
+                    {trip.busRegNo} ({trip.busName}) · {formatDateShort(trip.serviceDate)}
+                  </div>
+                </div>
+                <StatusChip status={trip.status} label={plainTripStatus(trip.status)} />
+              </div>
+
+              <div style={{ marginTop: 'var(--space-3)' }}>
+                {trip.status === 'scheduled' && (
+                  <Button
+                    sunlight
+                    fullWidth
+                    loading={actionBusy}
+                    onClick={() => void startTrip(trip.id)}
+                  >
+                    {t('driver.startTrip')}
+                  </Button>
+                )}
+                {trip.status === 'in_progress' && (
+                  <Button
+                    variant="danger"
+                    fullWidth
+                    style={{ minHeight: '58px', fontSize: 'var(--text-md)' }}
+                    onClick={() => setConfirmEndTrip(trip)}
+                  >
+                    {t('driver.endTrip')}
+                  </Button>
+                )}
+              </div>
+            </Card>
+          ))}
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmEndTrip)}
+        title={t('driver.endConfirmTitle')}
+        description={t('driver.endConfirmBody', { route: confirmEndTrip?.routeName ?? '' })}
+        confirmLabel={t('driver.endConfirmCta')}
+        danger
+        busy={actionBusy}
+        onCancel={() => setConfirmEndTrip(null)}
+        onConfirm={() => {
+          if (confirmEndTrip) void endTrip(confirmEndTrip.id);
+        }}
+      />
     </section>
   );
 }

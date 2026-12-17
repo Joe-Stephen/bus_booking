@@ -149,6 +149,7 @@ const EXPECTED_ROUTE_POLICIES: Record<string, RouteAccessPolicy> = {
   },
   'POST /operator/trips/generate': { kind: 'roles', roles: ['operator_admin'], samplePayload: {} },
   'GET /operator/trips': { kind: 'roles', roles: ['operator_admin'] },
+  'GET /operator/bookings': { kind: 'roles', roles: ['operator_admin'] },
   'POST /operator/trips/:id/cancel': {
     kind: 'roles',
     roles: ['operator_admin'],

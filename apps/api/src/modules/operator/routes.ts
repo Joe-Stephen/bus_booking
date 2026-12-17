@@ -14,6 +14,7 @@ import {
   createStopSchema,
   generateTripsBodySchema,
   idParamSchema,
+  operatorBookingsQuerySchema,
   operatorTripsQuerySchema,
   updateBusSchema,
   updateDriverSchema,
@@ -209,5 +210,11 @@ export function registerOperatorRoutes(
       operatorId,
       windowDays: body?.windowDays,
     });
+  });
+
+  app.get('/operator/bookings', { preHandler: operatorAdminOnly }, async (request) => {
+    const operatorId = requireOperatorScope(requireAuthUser(request));
+    const query = operatorBookingsQuerySchema.parse(request.query);
+    return deps.operatorService.listBookings(operatorId, query);
   });
 }

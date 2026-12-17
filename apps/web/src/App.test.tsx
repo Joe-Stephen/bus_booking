@@ -5,9 +5,16 @@ import { App } from './App';
 describe('Web PWA shell', () => {
   it('renders public trip search and timezone', () => {
     const html = renderToString(<App />);
-    expect(html).toContain('Bus Booking Platform');
+    expect(html).toContain('BusBook');
     expect(html).toContain('Asia/Kolkata');
-    expect(html).toContain('Find a Bus');
+    expect(html).toContain('Where are you travelling?');
+    expect(html).toContain('Find Buses');
+  });
+
+  it('renders dev ui preview showcase when visiting /ui-preview', () => {
+    const html = renderToString(<App initialPath="/ui-preview" />);
+    expect(html).toContain('UI Component Library Preview');
+    expect(html).toContain('Malayalam Layout');
   });
 
   it('renders operator portal login when visiting /operator', () => {
@@ -23,24 +30,24 @@ describe('Web PWA shell', () => {
 
   it('renders instant QR booking view when visiting /q/:qrToken', () => {
     const html = renderToString(<App initialPath="/q/qr_test_token_123" />);
-    expect(html).toContain('Loading bus departures');
+    expect(html).toContain('ui-skeleton');
   });
 
   it('renders standalone ticket view when visiting /t/:ticketToken', () => {
     const html = renderToString(<App initialPath="/t/ticket_test_token_123" />);
-    expect(html).toContain('Loading ticket');
+    expect(html).toContain('ui-skeleton');
   });
 
   it('renders recurring group view when visiting /booking-groups/:id', () => {
     const html = renderToString(<App initialPath="/booking-groups/group-uuid-1" />);
-    expect(html).toContain('Loading booking group');
+    expect(html).toContain('ui-skeleton');
   });
 
   it('renders driver login portal when visiting /driver and loading tracking view at /track/:id', () => {
     const driverHtml = renderToString(<App initialPath="/driver" />);
-    expect(driverHtml).toContain('Driver Trip Portal');
+    expect(driverHtml).toContain('Driver Trip Control');
     const trackHtml = renderToString(<App initialPath="/track/trip-uuid-1" />);
-    expect(trackHtml).toContain('Loading live tracking');
+    expect(trackHtml).toContain('ui-skeleton');
   });
 
   it('renders super admin login portal when visiting /admin', () => {

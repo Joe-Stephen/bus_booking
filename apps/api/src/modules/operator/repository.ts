@@ -412,4 +412,53 @@ export class OperatorRepository {
 
     return { items, total: Number(countRow.total) };
   }
+
+  async listOperatorBookings(
+    operatorId: string,
+    filters: { status?: string; tripId?: string; offset: number; limit: number },
+  ) {
+    let base = this.db
+      .selectFrom('bookings as b')
+      .innerJoin('trips as t', 't.id', 'b.trip_id')
+      .innerJoin('routes as r', 'r.id', 't.route_id')
+      .innerJoin('buses as bus', 'bus.id', 't.bus_id')
+      .innerJoin('stops as bs', 'bs.id', 'b.boarding_stop_id')
+      .innerJoin('stops as as_', 'as_.id', 'b.alighting_stop_id')
+      .where('b.operator_id', '=', operatorId);
+
+    if (filters.status) {
+      base = base.where('b.status', '=', filters.status as never);
+    }
+    if (filters.tripId) {
+      base = base.where('b.trip_id', '=', filters.tripId);
+    }
+
+    const [items, countRow] = await Promise.all([
+      base
+        .select([
+          'b.id',
+          'b.trip_id',
+          'b.ticket_code',
+          'b.passenger_name',
+          'b.passenger_phone',
+          'b.seats_count',
+          'b.amount_paise',
+          'b.status',
+          'b.created_at',
+          't.service_date',
+          't.departs_at',
+          'r.name as route_name',
+          'bus.reg_no as bus_reg_no',
+          'bs.name as boarding_stop_name',
+          'as_.name as alighting_stop_name',
+        ])
+        .orderBy('b.created_at', 'desc')
+        .limit(filters.limit)
+        .offset(filters.offset)
+        .execute(),
+      base.select((eb) => eb.fn.countAll<string>().as('total')).executeTakeFirstOrThrow(),
+    ]);
+
+    return { items, total: Number(countRow.total) };
+  }
 }

@@ -1,7 +1,19 @@
-import { formatPaiseToInr } from '@bus-booking/shared';
+import { ArrowLeft, Calendar, CheckCircle2, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../api';
 import { PushPermissionPrompt } from '../components/PushPermissionPrompt';
+import { formatDateShort, formatInrIndian, formatTime12h, plainBookingStatus, t } from '../i18n';
+import {
+  Banner,
+  Button,
+  Card,
+  ConfirmDialog,
+  ErrorState,
+  ListItem,
+  Skeleton,
+  StatusChip,
+  Toast,
+} from '../ui';
 
 interface RecurringGroupDetail {
   group: {
@@ -77,7 +89,7 @@ export function RecurringGroupPage({
       await apiRequest(`/booking-groups/${groupId}/sync-payment`, { method: 'POST' });
       await loadGroup();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to refresh group status');
+      setError(err instanceof Error ? err.message : 'Could not refresh payment status');
     } finally {
       setBusy(false);
     }
@@ -99,7 +111,7 @@ export function RecurringGroupPage({
       setConfirmCancelId(null);
       setNotice(
         res.refund
-          ? `Date cancelled. Refund of ${formatPaiseToInr(res.refund.amountPaise)} (${res.refund.status}).`
+          ? `Date cancelled. Refund of ${formatInrIndian(res.refund.amountPaise)} (${res.refund.status}).`
           : 'Date booking cancelled.',
       );
       await loadGroup();
@@ -111,115 +123,165 @@ export function RecurringGroupPage({
   }
 
   if (!detail) {
-    return (
-      <section className="card">
-        {error ? <div className="alert alert-error">{error}</div> : <p>Loading booking group...</p>}
-      </section>
+    return error ? (
+      <ErrorState
+        message={error}
+        onRetry={() => {
+          setError(null);
+          void loadGroup().catch((err: Error) => setError(err.message));
+        }}
+      />
+    ) : (
+      <>
+        <Skeleton variant="card" />
+        <Skeleton variant="card" />
+      </>
     );
   }
 
   const { group, bookings } = detail;
+  const confirmTarget = bookings.find((b) => b.id === confirmCancelId) ?? null;
+  const confirmPreview = confirmCancelId ? previews[confirmCancelId] : null;
 
   return (
-    <section className="card">
-      <button
-        type="button"
-        className="btn btn-secondary btn-small"
-        onClick={() => onNavigate('/my-bookings')}
-      >
-        ← My Tickets
-      </button>
-      <h2 style={{ marginTop: '0.75rem' }}>
-        {group.kind === 'recurring' ? 'Recurring Multi-Date Pass' : 'Booking Group'} —{' '}
-        {group.status.replace('_', ' ').toUpperCase()}
-      </h2>
-      {error && <div className="alert alert-error">{error}</div>}
-      {notice && <div className="alert alert-success">{notice}</div>}
+    <section>
+      <Toast message={notice} onClose={() => setNotice(null)} />
+      {error && <Banner tone="danger">{error}</Banner>}
 
-      <p>
-        <strong>{group.operatorName}</strong> — {group.routeName}
-      </p>
-      <p>
-        {group.boardingStopName} → {group.alightingStopName} | Total Paid:{' '}
-        <strong>{formatPaiseToInr(group.totalPaise)}</strong> ({bookings.length} date
-        {bookings.length > 1 ? 's' : ''})
-      </p>
+      <Card>
+        <Button variant="secondary" onClick={() => onNavigate('/my-bookings')}>
+          <ArrowLeft size={18} aria-hidden="true" />
+          <span>{t('nav.myTickets')}</span>
+        </Button>
 
-      {group.status === 'pending_payment' && (
-        <div style={{ marginBottom: '0.75rem' }}>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            disabled={busy}
-            onClick={() => void syncPayment()}
-          >
-            Check Payment Status
-          </button>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 'var(--space-2)',
+            flexWrap: 'wrap',
+            marginTop: 'var(--space-3)',
+          }}
+        >
+          <h2 style={{ margin: 0 }}>
+            {group.kind === 'recurring' ? 'Multi-Date Commute Pass' : 'Booking Summary'}
+          </h2>
+          <StatusChip status={group.status} label={plainBookingStatus(group.status)} />
         </div>
-      )}
 
-      {(group.status === 'confirmed' || group.status === 'partially_cancelled') && (
-        <PushPermissionPrompt />
-      )}
+        <ListItem
+          title={`${group.boardingStopName} → ${group.alightingStopName}`}
+          subtitle={`${group.operatorName} · ${group.routeName}`}
+          trailing={<strong>{formatInrIndian(group.totalPaise)}</strong>}
+        />
 
-      <div style={{ marginTop: '1rem', display: 'grid', gap: '0.75rem' }}>
+        {group.status === 'pending_payment' && (
+          <div style={{ marginTop: 'var(--space-3)' }}>
+            <Banner tone="warning" title={t('booking.paymentPendingNotice')}>
+              {t('booking.upiPrompt')}
+            </Banner>
+            <Button variant="secondary" loading={busy} onClick={() => void syncPayment()}>
+              <RefreshCw size={16} aria-hidden="true" />
+              <span>{t('booking.syncPayment')}</span>
+            </Button>
+          </div>
+        )}
+
+        {(group.status === 'confirmed' || group.status === 'partially_cancelled') && (
+          <div style={{ marginTop: 'var(--space-3)' }}>
+            <PushPermissionPrompt />
+          </div>
+        )}
+      </Card>
+
+      <Card>
+        <h3 style={{ marginTop: 0 }}>Travel Dates ({bookings.length})</h3>
         {bookings.map((b) => {
           const preview = previews[b.id];
           return (
-            <div key={b.id} className="card">
+            <Card key={b.id} subtle>
               <div
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
+                  alignItems: 'flex-start',
                   flexWrap: 'wrap',
-                  gap: '0.5rem',
+                  gap: 'var(--space-3)',
                 }}
               >
                 <div>
-                  <strong>{b.serviceDate}</strong> | Code: <strong>{b.ticketCode}</strong>
-                  <div className="muted">
-                    {b.seatsCount} seat(s) | {formatPaiseToInr(b.amountPaise)} | Status:{' '}
-                    <strong>{b.status}</strong>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 'var(--space-2)',
+                      flexWrap: 'wrap',
+                      marginBottom: 'var(--space-1)',
+                    }}
+                  >
+                    <Calendar size={16} aria-hidden="true" />
+                    <strong>{formatDateShort(b.serviceDate)}</strong>
+                    <span className="ui-muted">{formatTime12h(b.departsAt)}</span>
+                    <StatusChip status={b.status} label={plainBookingStatus(b.status)} />
+                  </div>
+                  <div className="ui-muted">
+                    {b.seatsCount} seat(s) · Code <strong>{b.ticketCode}</strong> ·{' '}
+                    {formatInrIndian(b.amountPaise)}
                   </div>
                   {b.refund && (
-                    <div className="muted">
-                      Refund: {formatPaiseToInr(b.refund.amountPaise)} ({b.refund.percentApplied}% —{' '}
+                    <div className="ui-muted" style={{ marginTop: 'var(--space-1)' }}>
+                      <CheckCircle2
+                        size={14}
+                        aria-hidden="true"
+                        style={{ verticalAlign: 'middle' }}
+                      />{' '}
+                      Refund {formatInrIndian(b.refund.amountPaise)} ({b.refund.percentApplied}% ·{' '}
                       {b.refund.status})
                     </div>
                   )}
                 </div>
-                <div
-                  style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}
-                >
-                  <a className="btn btn-secondary btn-small" href={`/t/${b.ticketToken}`}>
-                    Ticket Link
-                  </a>
-                  {preview?.canCancel &&
-                    (confirmCancelId !== b.id ? (
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-small"
-                        disabled={busy}
-                        onClick={() => setConfirmCancelId(b.id)}
-                      >
-                        Cancel Date
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-small"
-                        disabled={busy}
-                        onClick={() => void cancelSingleDate(b.id)}
-                      >
-                        Confirm ({formatPaiseToInr(preview.refundPaise)} back)
-                      </button>
-                    ))}
+
+                <div className="ui-row-actions">
+                  {b.status === 'confirmed' && (
+                    <>
+                      <a href={`/t/${b.ticketToken}`} className="ui-btn ui-btn--secondary">
+                        Open ticket QR
+                      </a>
+                      {preview?.canCancel && (
+                        <Button
+                          variant="danger"
+                          disabled={busy}
+                          onClick={() => setConfirmCancelId(b.id)}
+                        >
+                          Cancel ({formatInrIndian(preview.refundPaise)} back)
+                        </Button>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
-            </div>
+            </Card>
           );
         })}
-      </div>
+      </Card>
+
+      {confirmTarget && confirmPreview && (
+        <ConfirmDialog
+          open={Boolean(confirmCancelId)}
+          title={`Cancel ${formatDateShort(confirmTarget.serviceDate)}?`}
+          description={t('ticket.cancelConfirmBody', {
+            seats: confirmTarget.seatsCount,
+            amount: formatInrIndian(confirmPreview.refundPaise),
+            percent: confirmPreview.percentApplied,
+          })}
+          confirmLabel={t('ticket.cancelConfirmCta')}
+          danger
+          busy={busy}
+          onCancel={() => setConfirmCancelId(null)}
+          onConfirm={() => void cancelSingleDate(confirmTarget.id)}
+        />
+      )}
     </section>
   );
 }

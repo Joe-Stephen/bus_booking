@@ -6,6 +6,7 @@ export interface MapStopMarker {
   name: string;
   lat: number;
   lng: number;
+  highlighted?: boolean;
 }
 
 export interface MapBusMarker {
@@ -31,6 +32,7 @@ export function MapView({
   height = '340px',
   stale = false,
   staleMessage = 'GPS signal delayed (> 60s). Showing last known position.',
+  recenterSignal = 0,
 }: {
   stops?: MapStopMarker[];
   buses?: MapBusMarker[];
@@ -38,12 +40,14 @@ export function MapView({
   height?: string;
   stale?: boolean;
   staleMessage?: string;
+  recenterSignal?: number;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const maplibreRef = useRef<typeof MapLibreType | null>(null);
   const mapRef = useRef<MapLibreType.Map | null>(null);
   const busMarkersRef = useRef<Map<string, MapLibreType.Marker>>(new Map());
   const stopMarkersRef = useRef<MapLibreType.Marker[]>([]);
+  const latestCoordsRef = useRef<[number, number] | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [mapReady, setMapReady] = useState(false);
@@ -148,12 +152,27 @@ export function MapView({
 
     for (const old of stopMarkersRef.current) old.remove();
     stopMarkersRef.current = stops.map((stop) =>
-      new maplibregl.Marker({ color: '#475569' })
+      new maplibregl.Marker({ color: stop.highlighted ? '#0B5CAD' : '#475569' })
         .setLngLat([stop.lng, stop.lat])
         .setPopup(new maplibregl.Popup({ offset: 16 }).setText(stop.name))
         .addTo(map),
     );
   }, [stops, mapReady]);
+
+  latestCoordsRef.current = buses[0]
+    ? [buses[0].lng, buses[0].lat]
+    : stops[0]
+      ? [stops[0].lng, stops[0].lat]
+      : null;
+
+  // Recenter smoothly when triggered by user
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || recenterSignal === 0) return;
+    if (latestCoordsRef.current) {
+      map.flyTo({ center: latestCoordsRef.current, zoom: 13 });
+    }
+  }, [recenterSignal, mapReady]);
 
   // Move or create live bus markers in-place without reloading map
   useEffect(() => {
@@ -187,31 +206,40 @@ export function MapView({
   return (
     <div>
       {stale && (
-        <div className="alert alert-error" style={{ marginBottom: '0.5rem' }}>
+        <div
+          className="ui-banner ui-banner--warning"
+          role="status"
+          style={{ marginBottom: '0.5rem' }}
+        >
           {staleMessage}
         </div>
       )}
       {mapError && (
-        <div className="alert alert-error" style={{ marginBottom: '0.5rem' }}>
+        <div
+          className="ui-banner ui-banner--warning"
+          role="status"
+          style={{ marginBottom: '0.5rem' }}
+        >
           Map fallback notice: {mapError}
         </div>
       )}
-      {loading && !mapError && <div className="muted">Loading map tiles...</div>}
+      {loading && !mapError && (
+        <div className="ui-muted" style={{ marginBottom: '0.35rem' }}>
+          Loading map tiles...
+        </div>
+      )}
       <div
         ref={containerRef}
         style={{
           width: '100%',
           height,
-          borderRadius: '8px',
+          borderRadius: 'var(--radius-md)',
           overflow: 'hidden',
-          border: '1px solid #cbd5e1',
-          background: '#f1f5f9',
+          border: '1px solid var(--color-border)',
+          background: 'var(--color-surface-muted)',
         }}
         aria-label="Live bus map"
       />
-      <div className="muted" style={{ fontSize: '0.75rem', marginTop: '0.25rem' }}>
-        Map tiles: OpenFreeMap © OpenMapTiles · © OpenStreetMap contributors
-      </div>
     </div>
   );
 }

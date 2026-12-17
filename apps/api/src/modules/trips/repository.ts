@@ -32,9 +32,11 @@ export class TripsRepository {
         'trips.seats_available',
         'trips.fare_paise',
         'trips.status',
+        'operators.id as operator_id',
         'operators.name as operator_name',
         'operators.slug as operator_slug',
         'operators.min_fare_paise as operator_min_fare_paise',
+        'operators.refund_policy_id as operator_refund_policy_id',
         'routes.name as route_name',
         'routes.min_fare_paise as route_min_fare_paise',
         'buses.name as bus_name',
@@ -196,9 +198,11 @@ export class TripsRepository {
         'trips.seats_available',
         'trips.fare_paise',
         'trips.status',
+        'operators.id as operator_id',
         'operators.name as operator_name',
         'operators.slug as operator_slug',
         'operators.min_fare_paise as operator_min_fare_paise',
+        'operators.refund_policy_id as operator_refund_policy_id',
         'routes.name as route_name',
         'routes.min_fare_paise as route_min_fare_paise',
         'buses.name as bus_name',
@@ -209,7 +213,7 @@ export class TripsRepository {
 
     if (!trip) return undefined;
 
-    const [stops, stopFares] = await Promise.all([
+    const [stops, stopFares, policy] = await Promise.all([
       this.db
         .selectFrom('route_stops')
         .innerJoin('stops', 'stops.id', 'route_stops.stop_id')
@@ -229,6 +233,18 @@ export class TripsRepository {
         .select(['from_stop_id', 'to_stop_id', 'fare_paise'])
         .where('route_id', '=', trip.route_id)
         .execute(),
+      trip.operator_refund_policy_id
+        ? this.db
+            .selectFrom('refund_policies')
+            .select(['name', 'rules'])
+            .where('id', '=', trip.operator_refund_policy_id)
+            .executeTakeFirst()
+        : this.db
+            .selectFrom('refund_policies')
+            .select(['name', 'rules'])
+            .where('operator_id', '=', trip.operator_id)
+            .where('is_default', '=', true)
+            .executeTakeFirst(),
     ]);
 
     const effectiveMinFare = Number(trip.route_min_fare_paise ?? trip.operator_min_fare_paise);
@@ -278,6 +294,7 @@ export class TripsRepository {
         ).toISOString(),
       })),
       stopFares: pairFares,
+      refundPolicy: policy ? { name: policy.name, rules: policy.rules } : null,
     };
   }
 }

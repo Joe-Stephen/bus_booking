@@ -11,6 +11,7 @@ import {
   toIstDateString,
 } from '../../lib/ist.js';
 import type { AuditService } from '../audit/service.js';
+import { maskPhone } from '../../lib/pii.js';
 import { OperatorRepository } from './repository.js';
 import type {
   CreateBusInput,
@@ -1099,6 +1100,42 @@ export class OperatorService {
         seatsAvailable: t.seats_available,
         farePaise: Number(t.fare_paise),
         status: t.status,
+      })),
+      page: query.page,
+      limit: query.limit,
+      total,
+    };
+  }
+
+  async listBookings(
+    operatorId: string,
+    query: { status?: string; tripId?: string; page: number; limit: number },
+  ) {
+    const offset = (query.page - 1) * query.limit;
+    const { items, total } = await this.repo.listOperatorBookings(operatorId, {
+      status: query.status,
+      tripId: query.tripId,
+      offset,
+      limit: query.limit,
+    });
+
+    return {
+      items: items.map((b) => ({
+        id: b.id,
+        tripId: b.trip_id,
+        ticketCode: b.ticket_code,
+        passengerName: b.passenger_name,
+        passengerPhoneMasked: maskPhone(b.passenger_phone),
+        seatsCount: b.seats_count,
+        amountPaise: Number(b.amount_paise),
+        status: b.status,
+        serviceDate: b.service_date,
+        departsAt: b.departs_at.toISOString(),
+        routeName: b.route_name,
+        busRegNo: b.bus_reg_no,
+        boardingStopName: b.boarding_stop_name,
+        alightingStopName: b.alighting_stop_name,
+        createdAt: b.created_at.toISOString(),
       })),
       page: query.page,
       limit: query.limit,

@@ -1,4 +1,5 @@
 import {
+  bookingStatusSchema,
   busStatusSchema,
   indianPhoneSchema,
   paginationQuerySchema,
@@ -132,6 +133,11 @@ export const updateScheduleSchema = z.object({
 export const operatorTripsQuerySchema = paginationQuerySchema.extend({
   date: dateStringSchema.optional(),
   routeId: uuidSchema.optional(),
+});
+
+export const operatorBookingsQuerySchema = paginationQuerySchema.extend({
+  status: bookingStatusSchema.optional(),
+  tripId: uuidSchema.optional(),
 });
 
 export const generateTripsBodySchema = z
